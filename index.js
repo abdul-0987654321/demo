@@ -41,7 +41,7 @@ function mergePlatformEntries(existingPlatforms = [], remotePlatforms = []) {
   });
 }
 
-app.get('/api/health', (_req, res) => {
+function healthHandler(_req, res) {
   res.json({
     ok: true,
     configured: {
@@ -49,7 +49,10 @@ app.get('/api/health', (_req, res) => {
       zernio: Boolean(process.env.ZERNIO_API_KEY?.trim()),
     },
   });
-});
+}
+
+app.get('/health', healthHandler);
+app.get('/api/health', healthHandler);
 
 app.get(
   '/api/accounts',
