@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Social Posting Studio — IG &amp; FB MVP</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">SP</div>
+          <div>
+            <h1>Social Posting Studio</h1>
+            <p class="subtitle">Instagram &amp; Facebook MVP &middot; ChatGPT + Zernio</p>
+          </div>
+        </div>
+
+        <div class="accounts-bar">
+          <div id="account-pills" class="account-pills" aria-live="polite">
+            <span class="pill pill-muted">Loading Zernio accounts...</span>
+          </div>
+          <button id="refresh-accounts-btn" type="button" class="btn btn-secondary btn-sm">
+            Refresh Accounts
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <div id="config-banner" class="banner banner-warning hidden" role="alert"></div>
+      <div id="toast-area" class="toast-area" aria-live="polite"></div>
+
+      <section class="composer-grid">
+        <!-- Left Column: Media + AI Caption -->
+        <div class="stack">
+          <!-- 1. Media Upload Card -->
+          <article class="card">
+            <div class="card-header">
+              <h2>1. Media Upload</h2>
+              <span class="hint">JPG, PNG, MP4, MOV &middot; Direct upload to Zernio</span>
+            </div>
+
+            <div
+              id="dropzone"
+              class="dropzone"
+              tabindex="0"
+              role="button"
+              aria-label="Upload image or video"
+            >
+              <input
+                id="media-input"
+                type="file"
+                accept="image/jpeg,image/png,video/mp4,video/quicktime,.jpg,.jpeg,.png,.mp4,.mov"
+                hidden
+              />
+              <div id="dropzone-empty" class="dropzone-empty">
+                <div class="upload-icon" aria-hidden="true">&#8679;</div>
+                <p><strong>Click to choose</strong> or drag &amp; drop an image or video</p>
+                <span class="hint">Large videos upload directly via presigned URL</span>
+              </div>
+
+              <div id="media-preview-wrap" class="media-preview-wrap hidden">
+                <img id="preview-image" class="media-preview hidden" alt="Selected media preview" />
+                <video
+                  id="preview-video"
+                  class="media-preview hidden"
+                  controls
+                  playsinline
+                ></video>
+                <div class="media-meta">
+                  <div>
+                    <div id="media-filename" class="media-name"></div>
+                    <div id="media-details" class="hint"></div>
+                  </div>
+                  <button id="clear-media-btn" type="button" class="btn btn-ghost btn-sm">
+                    Remove
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div id="upload-progress-wrap" class="progress-wrap hidden">
+              <div class="progress-header">
+                <span id="upload-status-text">Preparing upload...</span>
+                <span id="upload-percent-text">0%</span>
+              </div>
+              <div class="progress-track">
+                <div id="upload-progress-bar" class="progress-bar" style="width: 0%"></div>
+              </div>
+            </div>
+          </article>
+
+          <!-- 2. ChatGPT Caption Generator Card -->
+          <article class="card">
+            <div class="card-header">
+              <h2>2. AI Caption Generator</h2>
+              <span class="hint">Powered by OpenAI ChatGPT</span>
+            </div>
+
+            <div class="field">
+              <label for="topic-input">Topic / Notes</label>
+              <textarea
+                id="topic-input"
+                rows="3"
+                placeholder="e.g., New summer espresso tonic launch at our Zurich cafe, 20% off this weekend..."
+              ></textarea>
+            </div>
+
+            <div class="row-2">
+              <div class="field">
+                <label for="tone-select">Tone</label>
+                <select id="tone-select">
+                  <option value="Friendly">Friendly</option>
+                  <option value="Luxury">Luxury</option>
+                  <option value="Promotional">Promotional</option>
+                </select>
+              </div>
+
+              <div class="field">
+                <label for="language-select">Language</label>
+                <select id="language-select">
+                  <option value="German">German</option>
+                  <option value="English">English</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="actions-end">
+              <button id="generate-caption-btn" type="button" class="btn btn-accent">
+                Generate Caption with ChatGPT
+              </button>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="field">
+              <div class="label-row">
+                <label for="caption-textarea">Caption &amp; Hashtags (Editable)</label>
+                <span id="char-count" class="hint">0 / 2,200 chars</span>
+              </div>
+              <textarea
+                id="caption-textarea"
+                rows="7"
+                placeholder="Your generated caption and 8–12 hashtags will appear here, or type your own..."
+              ></textarea>
+            </div>
+          </article>
+        </div>
+
+        <!-- Right Column: Platforms, Schedule, Submit -->
+        <div class="stack">
+          <article class="card sticky-card">
+            <div class="card-header">
+              <h2>3. Publish Settings</h2>
+              <span class="hint">Select channels &amp; timing</span>
+            </div>
+
+            <div class="field">
+              <label>Target Platforms</label>
+              <div id="platform-list" class="platform-list">
+                <div class="empty-inline">Loading connected Instagram &amp; Facebook accounts...</div>
+              </div>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="field">
+              <label>Timing</label>
+              <div class="segmented" role="radiogroup" aria-label="Publish timing">
+                <label class="segment-option">
+                  <input type="radio" name="publish-mode" value="now" checked />
+                  <span>Publish Now</span>
+                </label>
+                <label class="segment-option">
+                  <input type="radio" name="publish-mode" value="schedule" />
+                  <span>Schedule Date &amp; Time</span>
+                </label>
+              </div>
+            </div>
+
+            <div id="schedule-fields" class="schedule-fields hidden">
+              <div class="field">
+                <label for="schedule-datetime">Date &amp; Time</label>
+                <input id="schedule-datetime" type="datetime-local" />
+              </div>
+              <div class="field">
+                <label for="schedule-timezone">Timezone</label>
+                <select id="schedule-timezone">
+                  <option value="Europe/Zurich">Europe/Zurich</option>
+                  <option value="Europe/Berlin">Europe/Berlin</option>
+                  <option value="Europe/Vienna">Europe/Vienna</option>
+                  <option value="Europe/London">Europe/London</option>
+                  <option value="UTC">UTC</option>
+                  <option value="America/New_York">America/New_York</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="summary-box">
+              <div class="summary-row">
+                <span>Media</span>
+                <strong id="summary-media">None</strong>
+              </div>
+              <div class="summary-row">
+                <span>Platforms</span>
+                <strong id="summary-platforms">0 selected</strong>
+              </div>
+              <div class="summary-row">
+                <span>Delivery</span>
+                <strong id="summary-delivery">Publish immediately</strong>
+              </div>
+            </div>
+
+            <button id="submit-post-btn" type="button" class="btn btn-primary btn-block">
+              Publish Now
+            </button>
+          </article>
+        </div>
+      </section>
+
+      <!-- Bottom Section: Posts Table -->
+      <section class="card table-card">
+        <div class="card-header table-header">
+          <div>
+            <h2>Scheduled &amp; Published Posts</h2>
+            <p class="hint">Stored locally in <code>posts.json</code> &middot; Sync live status from Zernio</p>
+          </div>
+          <button id="sync-all-btn" type="button" class="btn btn-secondary">
+            Sync / Refresh Status
+          </button>
+        </div>
+
+        <div class="table-wrap">
+          <table class="posts-table">
+            <thead>
+              <tr>
+                <th>Post</th>
+                <th>Platforms</th>
+                <th>Timing</th>
+                <th>Status</th>
+                <th>Platform Post URLs</th>
+                <th class="col-actions">Action</th>
+              </tr>
+            </thead>
+            <tbody id="posts-tbody">
+              <tr>
+                <td colspan="6" class="empty-table">Loading posts...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>
