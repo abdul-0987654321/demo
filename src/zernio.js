@@ -55,10 +55,13 @@ async function zernioFetch(endpoint, options = {}) {
   }
 
   if (!response.ok) {
-    const message =
+    let message =
       data?.message ||
       data?.error ||
       `Zernio API request failed (${response.status})`;
+    if (response.status === 409) {
+      message = `${message} (Zernio blocks identical caption + media on the same account within 24 hours — change the caption or media slightly.)`;
+    }
     throw new ZernioError(message, response.status, data);
   }
 
@@ -170,11 +173,13 @@ async function createMediaPresign({ filename, contentType, size }) {
 /**
  * Creates/publishes/schedules a post via Zernio POST /posts.
  * @param {object} payload
+ * @param {string} [idempotencyKey]
  * @returns {Promise<object>}
  */
-async function createPost(payload) {
+async function createPost(payload, idempotencyKey) {
   const data = await zernioFetch('/posts', {
     method: 'POST',
+    headers: idempotencyKey ? { 'Idempotency-Key': idempotencyKey } : undefined,
     body: JSON.stringify(payload),
   });
   return normalizePost(data);

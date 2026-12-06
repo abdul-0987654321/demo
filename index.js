@@ -51,6 +51,7 @@ function healthHandler(_req, res) {
   });
 }
 
+app.get('/favicon.ico', (_req, res) => res.status(204).end());
 app.get('/health', healthHandler);
 app.get('/api/health', healthHandler);
 
@@ -165,7 +166,8 @@ app.post(
         : { scheduledFor: String(scheduledFor), timezone: resolvedTimezone }),
     };
 
-    const remotePost = await zernio.createPost(zernioPayload);
+    const idempotencyKey = crypto.randomUUID();
+    const remotePost = await zernio.createPost(zernioPayload, idempotencyKey);
     const nowIso = new Date().toISOString();
 
     const record = {
