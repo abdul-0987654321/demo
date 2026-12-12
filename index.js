@@ -55,13 +55,60 @@ app.get('/favicon.ico', (_req, res) => res.status(204).end());
 app.get('/health', healthHandler);
 app.get('/api/health', healthHandler);
 
+const SUPPORTED_PLATFORMS = new Set(['instagram', 'facebook', 'tiktok']);
+const VALID_TIKTOK_PRIVACY = new Set([
+  'PUBLIC_TO_EVERYONE',
+  'MUTUAL_FOLLOW_FRIENDS',
+  'FOLLOWER_OF_CREATOR',
+  'SELF_ONLY',
+]);
+
+/**
+ * Builds a Zernio target platform object, including required TikTok metadata.
+ */
+function buildZernioPlatformEntry({ platform, accountId }, { mediaType, tiktokSettings = {} }) {
+  if (platform !== 'tiktok') {
+    return { platform, accountId };
+  }
+
+  const rawPrivacy = String(tiktokSettings.privacyLevel || 'PUBLIC_TO_EVERYONE');
+  const privacyLevel = VALID_TIKTOK_PRIVACY.has(rawPrivacy)
+    ? rawPrivacy
+    : 'PUBLIC_TO_EVERYONE';
+  const allowComment = tiktokSettings.allowComment !== false;
+  const allowDuet = tiktokSettings.allowDuet !== false;
+  const allowStitch = tiktokSettings.allowStitch !== false;
+  const isPhoto = mediaType === 'image';
+
+  return {
+    platform: 'tiktok',
+    accountId,
+    platformSpecificData: isPhoto
+      ? {
+          media_type: 'photo',
+          photo_cover_index: 0,
+          privacy_level: privacyLevel,
+          allow_comment: allowComment,
+          content_preview_confirmed: true,
+          express_consent_given: true,
+        }
+      : {
+          media_type: 'video',
+          privacy_level: privacyLevel,
+          allow_comment: allowComment,
+          allow_duet: allowDuet,
+          allow_stitch: allowStitch,
+          content_preview_confirmed: true,
+          express_consent_given: true,
+        },
+  };
+}
+
 app.get(
   '/api/accounts',
   asyncHandler(async (_req, res) => {
     const accounts = await zernio.getAccounts();
-    const relevant = accounts.filter(
-      (acc) => acc.platform === 'instagram' || acc.platform === 'facebook'
-    );
+    const relevant = accounts.filter((acc) => SUPPORTED_PLATFORMS.has(acc.platform));
     res.json({ accounts: relevant, allAccountsCount: accounts.length });
   })
 );
@@ -112,6 +159,7 @@ app.post(
       publishNow,
       scheduledFor,
       timezone,
+      tiktokSettings,
     } = req.body || {};
 
     if (!content || typeof content !== 'string' || !content.trim()) {
@@ -121,7 +169,7 @@ app.post(
     if (!Array.isArray(platforms) || platforms.length === 0) {
       return res
         .status(400)
-        .json({ error: 'Select at least one Instagram or Facebook account.' });
+        .json({ error: 'Select at least one connected social account.' });
     }
 
     const sanitizedPlatforms = platforms
@@ -130,10 +178,18 @@ app.post(
         platform: String(p.platform).toLowerCase(),
         accountId: String(p.accountId),
         accountName: p.accountName ? String(p.accountName) : null,
-      }));
+      }))
+      .filter((p) => SUPPORTED_PLATFORMS.has(p.platform));
 
     if (sanitizedPlatforms.length === 0) {
       return res.status(400).json({ error: 'Invalid platform selection.' });
+    }
+
+    const includesTikTok = sanitizedPlatforms.some((p) => p.platform === 'tiktok');
+    if (includesTikTok && !mediaUrl) {
+      return res
+        .status(400)
+        .json({ error: 'TikTok requires an uploaded video or image.' });
     }
 
     const isPublishNow = Boolean(publishNow);
@@ -147,10 +203,9 @@ app.post(
 
     const zernioPayload = {
       content: content.trim(),
-      platforms: sanitizedPlatforms.map(({ platform, accountId }) => ({
-        platform,
-        accountId,
-      })),
+      platforms: sanitizedPlatforms.map((entry) =>
+        buildZernioPlatformEntry(entry, { mediaType, tiktokSettings })
+      ),
       ...(mediaUrl
         ? {
             mediaItems: [

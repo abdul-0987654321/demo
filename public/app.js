@@ -49,6 +49,11 @@ const els = {
   charCount: document.getElementById('char-count'),
 
   platformList: document.getElementById('platform-list'),
+  tiktokSettingsPanel: document.getElementById('tiktok-settings-panel'),
+  tiktokPrivacy: document.getElementById('tiktok-privacy'),
+  tiktokAllowComment: document.getElementById('tiktok-allow-comment'),
+  tiktokAllowDuet: document.getElementById('tiktok-allow-duet'),
+  tiktokAllowStitch: document.getElementById('tiktok-allow-stitch'),
   publishModeRadios: document.querySelectorAll('input[name="publish-mode"]'),
   scheduleFields: document.getElementById('schedule-fields'),
   scheduleDatetime: document.getElementById('schedule-datetime'),
@@ -122,6 +127,18 @@ function setDefaultScheduleTime() {
   els.scheduleDatetime.value = localIso;
 }
 
+function getPlatformTagClass(platform) {
+  if (platform === 'instagram') return 'tag-instagram';
+  if (platform === 'tiktok') return 'tag-tiktok';
+  return 'tag-facebook';
+}
+
+function getPlatformShortCode(platform) {
+  if (platform === 'instagram') return 'IG';
+  if (platform === 'tiktok') return 'TT';
+  return 'FB';
+}
+
 function updateSummary() {
   if (state.media.uploading) {
     els.summaryMedia.textContent = 'Uploading...';
@@ -133,10 +150,13 @@ function updateSummary() {
   }
 
   const selected = getSelectedPlatforms();
+  const hasTikTok = selected.some((s) => s.platform === 'tiktok');
+  els.tiktokSettingsPanel.classList.toggle('hidden', !hasTikTok);
+
   els.summaryPlatforms.textContent =
     selected.length === 0
       ? '0 selected'
-      : selected.map((s) => `${s.platform.toUpperCase()} (${s.accountName})`).join(', ');
+      : selected.map((s) => `${getPlatformShortCode(s.platform)} (${s.accountName})`).join(', ');
 
   const mode = getPublishMode();
   if (mode === 'now') {
@@ -196,9 +216,9 @@ async function checkHealth() {
 function renderAccounts(accounts) {
   if (!accounts || accounts.length === 0) {
     els.accountPills.innerHTML =
-      '<span class="pill pill-disconnected"><span class="dot"></span>No IG / FB accounts connected</span>';
+      '<span class="pill pill-disconnected"><span class="dot"></span>No IG / FB / TikTok accounts connected</span>';
     els.platformList.innerHTML =
-      '<div class="empty-inline">No connected Instagram or Facebook accounts returned by Zernio. Connect your accounts in Zernio and click Refresh Accounts.</div>';
+      '<div class="empty-inline">No connected Instagram, Facebook, or TikTok accounts returned by Zernio. Connect your accounts in Zernio and click Refresh Accounts.</div>';
     updateSummary();
     return;
   }
@@ -207,7 +227,7 @@ function renderAccounts(accounts) {
     .map((acc) => {
       const isConnected = acc.status !== 'disconnected' && acc.status !== 'error';
       const label = acc.username ? `@${acc.username}` : acc.name;
-      const platformLabel = acc.platform === 'instagram' ? 'IG' : 'FB';
+      const platformLabel = getPlatformShortCode(acc.platform);
       return `<span class="pill ${isConnected ? 'pill-connected' : 'pill-disconnected'}">
         <span class="dot"></span>
         ${escapeHtml(platformLabel)}: ${escapeHtml(label)}
@@ -218,7 +238,7 @@ function renderAccounts(accounts) {
   els.platformList.innerHTML = accounts
     .map((acc) => {
       const label = acc.username ? `${acc.name} (@${acc.username})` : acc.name;
-      const tagClass = acc.platform === 'instagram' ? 'tag-instagram' : 'tag-facebook';
+      const tagClass = getPlatformTagClass(acc.platform);
       return `<label class="platform-item">
         <input
           type="checkbox"
@@ -400,7 +420,10 @@ async function generateCaption() {
         topic,
         tone: els.toneSelect.value,
         language: els.languageSelect.value,
-        platforms: selectedPlatforms.length > 0 ? selectedPlatforms : ['instagram', 'facebook'],
+        platforms:
+          selectedPlatforms.length > 0
+            ? selectedPlatforms
+            : ['instagram', 'facebook', 'tiktok'],
       }),
     });
 
@@ -428,12 +451,18 @@ async function submitPost() {
   }
 
   if (platforms.length === 0) {
-    showToast('Select at least one Instagram or Facebook account.', 'error');
+    showToast('Select at least one connected social account.', 'error');
     return;
   }
 
   if (state.media.uploading) {
     showToast('Please wait for the media upload to finish.', 'info');
+    return;
+  }
+
+  const includesTikTok = platforms.some((p) => p.platform === 'tiktok');
+  if (includesTikTok && !state.media.publicUrl) {
+    showToast('TikTok requires an uploaded video or image before posting.', 'error');
     return;
   }
 
@@ -462,6 +491,16 @@ async function submitPost() {
       platforms,
       publishNow: mode === 'now',
       ...(mode === 'schedule' ? { scheduledFor, timezone } : {}),
+      ...(includesTikTok
+        ? {
+            tiktokSettings: {
+              privacyLevel: els.tiktokPrivacy.value,
+              allowComment: els.tiktokAllowComment.checked,
+              allowDuet: els.tiktokAllowDuet.checked,
+              allowStitch: els.tiktokAllowStitch.checked,
+            },
+          }
+        : {}),
     };
 
     const data = await apiJson('/api/posts', {
@@ -521,7 +560,7 @@ function renderPosts(posts) {
 
       const platformBadges = (post.platforms || [])
         .map((p) => {
-          const tagClass = p.platform === 'instagram' ? 'tag-instagram' : 'tag-facebook';
+          const tagClass = getPlatformTagClass(p.platform);
           const label = p.accountName ? `${p.platform}: ${p.accountName}` : p.platform;
           return `<div><span class="platform-tag ${tagClass}">${escapeHtml(label)}</span></div>`;
         })

@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Social Posting Studio — IG &amp; FB MVP</title>
+    <title>Social Posting Studio — IG, FB &amp; TikTok MVP</title>
     <link
       rel="icon"
       type="image/svg+xml"
@@ -18,7 +18,7 @@
           <div class="brand-mark" aria-hidden="true">SP</div>
           <div>
             <h1>Social Posting Studio</h1>
-            <p class="subtitle">Instagram &amp; Facebook MVP &middot; ChatGPT + Zernio</p>
+            <p class="subtitle">Instagram, Facebook &amp; TikTok MVP &middot; ChatGPT + Zernio</p>
           </div>
         </div>
 
@@ -165,7 +165,37 @@
             <div class="field">
               <label>Target Platforms</label>
               <div id="platform-list" class="platform-list">
-                <div class="empty-inline">Loading connected Instagram &amp; Facebook accounts...</div>
+                <div class="empty-inline">Loading connected Instagram, Facebook &amp; TikTok accounts...</div>
+              </div>
+            </div>
+
+            <div id="tiktok-settings-panel" class="tiktok-settings hidden">
+              <div class="tiktok-settings-header">
+                <strong>TikTok Post Options</strong>
+                <span class="hint">Requires image or video</span>
+              </div>
+              <div class="field">
+                <label for="tiktok-privacy">Visibility / Privacy</label>
+                <select id="tiktok-privacy">
+                  <option value="PUBLIC_TO_EVERYONE">Public to Everyone</option>
+                  <option value="MUTUAL_FOLLOW_FRIENDS">Friends (Mutual Followers)</option>
+                  <option value="FOLLOWER_OF_CREATOR">Followers Only</option>
+                  <option value="SELF_ONLY">Only Me (Private)</option>
+                </select>
+              </div>
+              <div class="checkbox-row">
+                <label class="checkbox-inline">
+                  <input id="tiktok-allow-comment" type="checkbox" checked />
+                  <span>Allow Comments</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="tiktok-allow-duet" type="checkbox" checked />
+                  <span>Allow Duet</span>
+                </label>
+                <label class="checkbox-inline">
+                  <input id="tiktok-allow-stitch" type="checkbox" checked />
+                  <span>Allow Stitch</span>
+                </label>
               </div>
             </div>
 

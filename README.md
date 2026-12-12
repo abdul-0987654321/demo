@@ -1,10 +1,10 @@
-# Social Posting Studio (IG & FB MVP)
+# Social Posting Studio (IG, FB & TikTok MVP)
 
-A lightweight Node.js (Express) + vanilla HTML/CSS/JS MVP web app for generating Instagram and Facebook captions with OpenAI ChatGPT and publishing or scheduling media posts directly via the Zernio API.
+A lightweight Node.js (Express) + vanilla HTML/CSS/JS MVP web app for generating Instagram, Facebook, and TikTok captions with OpenAI ChatGPT and publishing or scheduling media posts directly via the Zernio API.
 
 ## Features
 
-- **Connected Accounts Bar**: Fetches connected Instagram and Facebook Page accounts from Zernio (`GET /v1/accounts`).
+- **Connected Accounts Bar**: Fetches connected Instagram, Facebook Page, and TikTok accounts from Zernio (`GET /v1/accounts`).
 - **Direct-to-Storage Media Upload**: Requests a Zernio presigned URL (`POST /v1/media/presign`) and uploads images (`JPG`, `PNG`) or videos (`MP4`, `MOV`) directly from the browser via `PUT` with a live progress bar—no media files are stored on the Node.js server.
 - **ChatGPT AI Caption Generator**: Generates a German or English caption + 8–12 relevant hashtags tailored to your topic/notes and tone (`Friendly`, `Luxury`, `Promotional`) using the OpenAI API (`gpt-4o-mini` by default).
 - **Publish Now or Schedule**: Publishes immediately or schedules posts (`Europe/Zurich` default, or selectable timezone) via Zernio (`POST /v1/posts`).
@@ -14,7 +14,7 @@ A lightweight Node.js (Express) + vanilla HTML/CSS/JS MVP web app for generating
 
 - **Node.js** v18+ (tested on v24)
 - **OpenAI API Key** (`OPENAI_API_KEY`)
-- **Zernio API Key** (`ZERNIO_API_KEY`) with Instagram and/or Facebook Page accounts connected in Zernio
+- **Zernio API Key** (`ZERNIO_API_KEY`) with Instagram, Facebook Page, and/or TikTok accounts connected in Zernio
 
 ## Quick Start
 
@@ -73,8 +73,8 @@ A lightweight Node.js (Express) + vanilla HTML/CSS/JS MVP web app for generating
 
 ## API Routes (Backend)
 
-- `GET /api/health` — Checks server status and whether API keys are configured.
-- `GET /api/accounts` — Proxies Zernio `GET /v1/accounts` (filtered to Instagram & Facebook).
+- `GET /health`, `GET /api/health` — Checks server status and whether API keys are configured.
+- `GET /api/accounts` — Proxies Zernio `GET /v1/accounts` (filtered to Instagram, Facebook & TikTok).
 - `POST /api/media/presign` — Proxies Zernio `POST /v1/media/presign` and returns `{ uploadUrl, publicUrl }`.
 - `POST /api/captions/generate` — Generates caption + 8–12 hashtags via the `openai` SDK.
 - `GET /api/posts` — Reads local post history from `posts.json`.

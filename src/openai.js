@@ -49,7 +49,7 @@ function tryParseCaptionJson(rawText) {
 }
 
 /**
- * Generates an Instagram/Facebook caption + 8-12 relevant hashtags via ChatGPT (OpenAI API).
+ * Generates an Instagram/Facebook/TikTok caption + 8-12 relevant hashtags via ChatGPT (OpenAI API).
  * @param {{ topic: string, tone?: string, language?: string, platforms?: string[] }} params
  * @returns {Promise<{ caption: string, hashtags: string[], fullText: string, model: string }>}
  */
@@ -57,7 +57,7 @@ async function generateSocialCaption({
   topic,
   tone = 'Friendly',
   language = 'German',
-  platforms = ['instagram', 'facebook'],
+  platforms = ['instagram', 'facebook', 'tiktok'],
 }) {
   const apiKey = process.env.OPENAI_API_KEY?.trim();
   if (!apiKey) {
@@ -75,14 +75,14 @@ async function generateSocialCaption({
   const normalizedLang = language === 'English' ? 'English' : 'German';
   const targetPlatforms =
     Array.isArray(platforms) && platforms.length > 0
-      ? platforms.join(' and ')
-      : 'Instagram and Facebook';
+      ? platforms.join(', ')
+      : 'Instagram, Facebook, and TikTok';
 
   const model = process.env.OPENAI_MODEL?.trim() || DEFAULT_MODEL;
   const client = new OpenAI({ apiKey });
 
   const systemPrompt = [
-    'You are an expert social media copywriter creating posts for Instagram and Facebook.',
+    'You are an expert social media copywriter creating posts for Instagram, Facebook, and TikTok.',
     'Return ONLY valid JSON with exact keys: "caption" (string) and "hashtags" (array of 8 to 12 hashtag strings, each starting with #).',
     'Do not include any extra commentary outside the JSON.',
   ].join(' ');
