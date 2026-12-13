@@ -1,15 +1,24 @@
 require('dotenv').config();
 
 const crypto = require('node:crypto');
+const fs = require('node:fs/promises');
+const os = require('node:os');
 const path = require('node:path');
 const express = require('express');
+const multer = require('multer');
 
 const store = require('./src/store');
 const zernio = require('./src/zernio');
 const openai = require('./src/openai');
+const video = require('./src/video');
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+
+const upload = multer({
+  dest: os.tmpdir(),
+  limits: { fileSize: 15 * 1024 * 1024 },
+});
 
 app.use(express.json({ limit: '1mb' }));
 app.use(express.static(path.join(__dirname, 'public')));
@@ -123,6 +132,95 @@ app.post(
       size: typeof size === 'number' ? size : undefined,
     });
     res.json(presign);
+  })
+);
+
+app.get(
+  '/api/audio-presets',
+  asyncHandler(async (_req, res) => {
+    const presets = await video.listAudioPresets();
+    res.json({ presets });
+  })
+);
+
+app.post(
+  '/api/media/image-to-video',
+  upload.fields([
+    { name: 'image', maxCount: 1 },
+    { name: 'audio', maxCount: 1 },
+  ]),
+  asyncHandler(async (req, res) => {
+    const imageFile = req.files?.image?.[0];
+    const audioFile = req.files?.audio?.[0];
+    const presetFilename = req.body?.presetFilename?.trim();
+
+    const tempFilesToDelete = [];
+    if (imageFile) tempFilesToDelete.push(imageFile.path);
+    if (audioFile) tempFilesToDelete.push(audioFile.path);
+
+    try {
+      if (!imageFile) {
+        return res.status(400).json({ error: 'Please upload a JPG or PNG image.' });
+      }
+
+      const imageExt = path.extname(imageFile.originalname || '').toLowerCase();
+      const allowedImage =
+        imageFile.mimetype === 'image/jpeg' ||
+        imageFile.mimetype === 'image/png' ||
+        imageExt === '.jpg' ||
+        imageExt === '.jpeg' ||
+        imageExt === '.png';
+      if (!allowedImage) {
+        return res
+          .status(400)
+          .json({ error: 'Only JPG and PNG images can be converted to video.' });
+      }
+
+      let resolvedAudioPath = null;
+      let audioLabel = null;
+
+      if (audioFile) {
+        const audioExt = path.extname(audioFile.originalname || '').toLowerCase();
+        if (!video.ALLOWED_AUDIO_EXTS.has(audioExt) && !audioFile.mimetype?.startsWith('audio/')) {
+          return res
+            .status(400)
+            .json({ error: 'Unsupported audio file. Use MP3, M4A, WAV, or OGG.' });
+        }
+        resolvedAudioPath = audioFile.path;
+        audioLabel = audioFile.originalname || 'Custom Audio';
+      } else {
+        resolvedAudioPath = await video.resolveAudioPresetPath(presetFilename);
+        audioLabel = presetFilename;
+      }
+
+      const outFilename = `video_${Date.now()}_${crypto.randomBytes(4).toString('hex')}.mp4`;
+      const outputPath = path.join(os.tmpdir(), outFilename);
+      tempFilesToDelete.push(outputPath);
+
+      await video.renderImageWithAudioToMp4({
+        imagePath: imageFile.path,
+        audioPath: resolvedAudioPath,
+        outputPath,
+      });
+
+      const uploaded = await zernio.uploadFileToZernio({
+        filePath: outputPath,
+        filename: outFilename,
+        contentType: 'video/mp4',
+      });
+
+      return res.json({
+        publicUrl: uploaded.publicUrl,
+        mediaType: 'video',
+        filename: outFilename,
+        sizeBytes: uploaded.sizeBytes,
+        audioUsed: audioLabel,
+      });
+    } finally {
+      await Promise.all(
+        tempFilesToDelete.map((filePath) => fs.rm(filePath, { force: true }).catch(() => {}))
+      );
+    }
   })
 );
 
@@ -320,10 +418,17 @@ app.post(
 );
 
 app.use((err, _req, res, _next) => {
-  const status = err.statusCode && Number.isInteger(err.statusCode) ? err.statusCode : 500;
+  const isMulter = err instanceof multer.MulterError;
+  const status = isMulter
+    ? 400
+    : err.statusCode && Number.isInteger(err.statusCode)
+    ? err.statusCode
+    : 500;
   console.error(`[API Error ${status}]`, err.message);
   res.status(status).json({
-    error: err.message || 'Internal server error',
+    error: isMulter && err.code === 'LIMIT_FILE_SIZE'
+      ? 'File too large for server conversion (max 15 MB).'
+      : err.message || 'Internal server error',
     ...(err.details ? { details: err.details } : {}),
   });
 });

@@ -95,6 +95,38 @@
                 <div id="upload-progress-bar" class="progress-bar" style="width: 0%"></div>
               </div>
             </div>
+
+            <div class="voiceover-section">
+              <label class="checkbox-inline voiceover-toggle">
+                <input id="convert-video-toggle" type="checkbox" />
+                <span>Convert Image + Voiceover into 9:16 Video (MP4)</span>
+              </label>
+
+              <div id="voiceover-panel" class="voiceover-panel hidden">
+                <div class="field">
+                  <label for="audio-preset-select">Voiceover Audio</label>
+                  <select id="audio-preset-select">
+                    <option value="__custom__">Upload custom audio file...</option>
+                  </select>
+                </div>
+
+                <div id="custom-audio-wrap" class="field">
+                  <label for="custom-audio-input">Choose Audio File (MP3, M4A, WAV, OGG)</label>
+                  <input
+                    id="custom-audio-input"
+                    type="file"
+                    accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac"
+                  />
+                </div>
+
+                <div class="voiceover-actions">
+                  <span class="hint">Combines your image + audio into a vertical TikTok/Reels MP4 on the server and uploads it to Zernio.</span>
+                  <button id="build-video-btn" type="button" class="btn btn-accent btn-sm">
+                    Create Video &amp; Upload
+                  </button>
+                </div>
+              </div>
+            </div>
           </article>
 
           <!-- 2. ChatGPT Caption Generator Card -->
@@ -251,6 +283,8 @@
             <button id="submit-post-btn" type="button" class="btn btn-primary btn-block">
               Publish Now
             </button>
+
+            <div id="live-links-box" class="live-links-box hidden" aria-live="polite"></div>
           </article>
         </div>
       </section>

@@ -1,12 +1,14 @@
 const state = {
   accounts: [],
   posts: [],
+  audioPresets: [],
   media: {
     file: null,
     objectUrl: null,
     publicUrl: null,
     mediaType: null,
     uploading: false,
+    isGeneratedVideo: false,
   },
   generating: false,
   submitting: false,
@@ -40,6 +42,12 @@ const els = {
   uploadStatusText: document.getElementById('upload-status-text'),
   uploadPercentText: document.getElementById('upload-percent-text'),
   uploadProgressBar: document.getElementById('upload-progress-bar'),
+  convertVideoToggle: document.getElementById('convert-video-toggle'),
+  voiceoverPanel: document.getElementById('voiceover-panel'),
+  audioPresetSelect: document.getElementById('audio-preset-select'),
+  customAudioWrap: document.getElementById('custom-audio-wrap'),
+  customAudioInput: document.getElementById('custom-audio-input'),
+  buildVideoBtn: document.getElementById('build-video-btn'),
 
   topicInput: document.getElementById('topic-input'),
   toneSelect: document.getElementById('tone-select'),
@@ -62,6 +70,7 @@ const els = {
   summaryPlatforms: document.getElementById('summary-platforms'),
   summaryDelivery: document.getElementById('summary-delivery'),
   submitPostBtn: document.getElementById('submit-post-btn'),
+  liveLinksBox: document.getElementById('live-links-box'),
 
   syncAllBtn: document.getElementById('sync-all-btn'),
   postsTbody: document.getElementById('posts-tbody'),
@@ -288,6 +297,7 @@ function clearMedia() {
     publicUrl: null,
     mediaType: null,
     uploading: false,
+    isGeneratedVideo: false,
   };
   els.mediaInput.value = '';
   els.previewImage.src = '';
@@ -298,7 +308,113 @@ function clearMedia() {
   els.dropzoneEmpty.classList.remove('hidden');
   els.uploadProgressWrap.classList.add('hidden');
   els.uploadProgressBar.style.width = '0%';
+  updateVoiceoverControls();
   updateSummary();
+}
+
+function updateVoiceoverControls() {
+  const isEnabled = els.convertVideoToggle.checked;
+  els.voiceoverPanel.classList.toggle('hidden', !isEnabled);
+
+  const isCustomAudio = els.audioPresetSelect.value === '__custom__';
+  els.customAudioWrap.classList.toggle('hidden', !isCustomAudio);
+
+  const hasImage = Boolean(state.media.file && !state.media.file.type?.startsWith('video/') && resolveMimeType(state.media.file)?.startsWith('image/'));
+  els.buildVideoBtn.disabled = !isEnabled || !hasImage || state.media.uploading;
+}
+
+async function loadAudioPresets() {
+  try {
+    const data = await apiJson('/api/audio-presets');
+    state.audioPresets = data.presets || [];
+    const options = state.audioPresets.map(
+      (preset) =>
+        `<option value="${escapeHtml(preset.filename)}">${escapeHtml(
+          preset.label
+        )} (${escapeHtml(formatBytes(preset.sizeBytes))})</option>`
+    );
+    options.push('<option value="__custom__">Upload custom audio file...</option>');
+    els.audioPresetSelect.innerHTML = options.join('');
+    if (state.audioPresets.length > 0) {
+      els.convertVideoToggle.checked = true;
+    }
+    updateVoiceoverControls();
+  } catch {
+    // Keep custom audio option if presets fail to load
+    updateVoiceoverControls();
+  }
+}
+
+async function buildVideoFromImageAndAudio() {
+  const imageFile = state.media.file;
+  const imageMime = imageFile ? resolveMimeType(imageFile) : null;
+  if (!imageFile || !imageMime || !imageMime.startsWith('image/')) {
+    showToast('Please select a JPG or PNG image first.', 'error');
+    return;
+  }
+
+  const presetValue = els.audioPresetSelect.value;
+  const customAudioFile = els.customAudioInput.files?.[0];
+
+  if (presetValue === '__custom__' && !customAudioFile) {
+    showToast('Choose an audio file (MP3, M4A, WAV, or OGG) or add a preset in assets/audio.', 'error');
+    els.customAudioInput.focus();
+    return;
+  }
+
+  const formData = new FormData();
+  formData.append('image', imageFile);
+  if (presetValue === '__custom__') {
+    formData.append('audio', customAudioFile);
+  } else {
+    formData.append('presetFilename', presetValue);
+  }
+
+  state.media.uploading = true;
+  state.media.publicUrl = null;
+  updateVoiceoverControls();
+  updateSummary();
+
+  els.uploadProgressWrap.classList.remove('hidden');
+  els.uploadStatusText.textContent = 'Rendering 9:16 MP4 video with FFmpeg & uploading to Zernio...';
+  els.uploadPercentText.textContent = 'Working...';
+  els.uploadProgressBar.style.width = '65%';
+
+  try {
+    const res = await fetch('/api/media/image-to-video', {
+      method: 'POST',
+      body: formData,
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) {
+      throw new Error(data.error || `Video conversion failed (${res.status})`);
+    }
+
+    state.media.publicUrl = data.publicUrl;
+    state.media.mediaType = 'video';
+    state.media.uploading = false;
+    state.media.isGeneratedVideo = true;
+
+    els.previewImage.classList.add('hidden');
+    els.previewVideo.src = data.publicUrl;
+    els.previewVideo.classList.remove('hidden');
+    els.mediaFilename.textContent = data.filename || 'generated-video.mp4';
+    els.mediaDetails.textContent = `${formatBytes(data.sizeBytes)} · video/mp4 · Audio: ${data.audioUsed}`;
+
+    els.uploadStatusText.textContent = 'Video rendered & uploaded to Zernio CDN (ready to post)';
+    els.uploadPercentText.textContent = '100%';
+    els.uploadProgressBar.style.width = '100%';
+    showToast('9:16 MP4 video generated and uploaded to Zernio!', 'success');
+  } catch (err) {
+    state.media.uploading = false;
+    els.uploadStatusText.textContent = `Video failed: ${err.message}`;
+    els.uploadPercentText.textContent = 'Error';
+    els.uploadProgressBar.style.width = '0%';
+    showToast(err.message, 'error');
+  } finally {
+    updateVoiceoverControls();
+    updateSummary();
+  }
 }
 
 function uploadFileDirectToPresignedUrl(uploadUrl, file, contentType, onProgress) {
@@ -357,10 +473,33 @@ async function handleMediaFile(file) {
     els.previewImage.classList.remove('hidden');
   }
 
+  // In Image+Voiceover mode, auto-build & upload MP4 if an audio source is already selected.
+  if (mediaType === 'image' && els.convertVideoToggle.checked) {
+    const hasAudioReady =
+      els.audioPresetSelect.value !== '__custom__' ||
+      Boolean(els.customAudioInput.files?.[0]);
+
+    if (hasAudioReady) {
+      updateVoiceoverControls();
+      await buildVideoFromImageAndAudio();
+      return;
+    }
+
+    state.media.uploading = false;
+    els.uploadProgressWrap.classList.remove('hidden');
+    els.uploadStatusText.textContent = 'Image selected — pick audio below and click "Create Video & Upload"';
+    els.uploadPercentText.textContent = 'Ready';
+    els.uploadProgressBar.style.width = '0%';
+    updateVoiceoverControls();
+    updateSummary();
+    return;
+  }
+
   els.uploadProgressWrap.classList.remove('hidden');
   els.uploadStatusText.textContent = 'Requesting Zernio presigned URL...';
   els.uploadPercentText.textContent = '0%';
   els.uploadProgressBar.style.width = '0%';
+  updateVoiceoverControls();
   updateSummary();
 
   try {
@@ -460,6 +599,11 @@ async function submitPost() {
     return;
   }
 
+  if (els.convertVideoToggle.checked && state.media.file && !state.media.publicUrl) {
+    showToast('Click "Create Video & Upload" first to generate your MP4 video.', 'error');
+    return;
+  }
+
   const includesTikTok = platforms.some((p) => p.platform === 'tiktok');
   if (includesTikTok && !state.media.publicUrl) {
     showToast('TikTok requires an uploaded video or image before posting.', 'error');
@@ -510,6 +654,11 @@ async function submitPost() {
 
     state.posts.unshift(data.post);
     renderPosts(state.posts);
+    renderLiveLinksBox(data.post);
+
+    if (mode === 'now') {
+      scheduleAutoSync(data.post.id);
+    }
 
     showToast(
       mode === 'now'
@@ -528,6 +677,114 @@ async function submitPost() {
     state.submitting = false;
     updateSummary();
   }
+}
+
+function getPlatformDisplayName(platform) {
+  if (platform === 'instagram') return 'Instagram';
+  if (platform === 'tiktok') return 'TikTok';
+  if (platform === 'facebook') return 'Facebook';
+  return platform || 'Platform';
+}
+
+function renderLiveLinksBox(post) {
+  if (!post || !els.liveLinksBox) return;
+
+  const platforms = post.platforms || [];
+  const urls = platforms.filter((p) => p.platformPostUrl);
+  const status = (post.status || 'unknown').toLowerCase();
+  const isWaiting = status === 'publishing' || (post.publishMode === 'now' && urls.length === 0 && status !== 'failed');
+
+  els.liveLinksBox.classList.remove('hidden', 'is-pending');
+  if (isWaiting) {
+    els.liveLinksBox.classList.add('is-pending');
+  }
+
+  let bodyHtml = '';
+  if (urls.length > 0) {
+    bodyHtml = `<div class="url-list">${urls
+      .map(
+        (p) => `<div class="url-item">
+          <a class="url-pill" href="${escapeHtml(
+            p.platformPostUrl
+          )}" target="_blank" rel="noopener noreferrer">Open ${escapeHtml(
+          getPlatformDisplayName(p.platform)
+        )} Post &#8599;</a>
+          <button type="button" class="copy-link-btn" data-copy-url="${escapeHtml(
+            p.platformPostUrl
+          )}">Copy Link</button>
+        </div>`
+      )
+      .join('')}</div>`;
+  } else if (post.publishMode === 'schedule') {
+    bodyHtml = `<div class="hint">Scheduled! Once published, click <strong>Sync / Refresh Status</strong> below to view the live link.</div>`;
+  } else if (status === 'failed') {
+    const errors = platforms.filter((p) => p.error).map((p) => `${p.platform}: ${p.error}`);
+    bodyHtml = `<div class="error-note">${escapeHtml(
+      errors.join(' | ') || 'Publishing failed on target platform.'
+    )}</div>`;
+  } else {
+    bodyHtml = `<div class="hint">Publishing in progress... Checking automatically for the live post link.</div>`;
+  }
+
+  els.liveLinksBox.innerHTML = `<div class="live-links-title">
+      <span>${
+        urls.length > 0
+          ? 'Live Publishing Link Ready'
+          : post.publishMode === 'schedule'
+          ? 'Post Scheduled'
+          : 'Publishing Status'
+      }</span>
+      <span class="status-badge status-${escapeHtml(status)}">${escapeHtml(status)}</span>
+    </div>
+    ${bodyHtml}`;
+
+  bindCopyButtons(els.liveLinksBox);
+}
+
+function scheduleAutoSync(postId) {
+  const delays = [3000, 7000, 13000, 22000];
+  delays.forEach((delay) => {
+    setTimeout(async () => {
+      const current = state.posts.find((p) => p.id === postId);
+      if (!current) return;
+      const hasAllUrls =
+        (current.platforms || []).length > 0 &&
+        current.platforms.every((p) => Boolean(p.platformPostUrl) || p.status === 'failed');
+      if (hasAllUrls && current.status !== 'publishing') return;
+
+      try {
+        const data = await apiJson(`/api/posts/${encodeURIComponent(postId)}/sync`, {
+          method: 'POST',
+        });
+        const idx = state.posts.findIndex((p) => p.id === postId);
+        if (idx !== -1) {
+          state.posts[idx] = data.post;
+          renderPosts(state.posts);
+          renderLiveLinksBox(data.post);
+        }
+      } catch {
+        // Ignore transient background sync errors
+      }
+    }, delay);
+  });
+}
+
+function bindCopyButtons(rootEl) {
+  rootEl.querySelectorAll('.copy-link-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const url = btn.dataset.copyUrl;
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        btn.textContent = 'Copied!';
+        setTimeout(() => {
+          btn.textContent = 'Copy Link';
+        }, 1800);
+      } catch {
+        showToast('Could not copy automatically. Use the Open link directly.', 'info');
+      }
+    });
+  });
 }
 
 function formatDateDisplay(isoString) {
@@ -583,9 +840,16 @@ function renderPosts(posts) {
       const urlsHtml = (post.platforms || [])
         .map((p) => {
           if (p.platformPostUrl) {
-            return `<a class="url-link" href="${escapeHtml(
-              p.platformPostUrl
-            )}" target="_blank" rel="noopener noreferrer">View on ${escapeHtml(p.platform)} &#8599;</a>`;
+            return `<div class="url-item">
+              <a class="url-pill" href="${escapeHtml(
+                p.platformPostUrl
+              )}" target="_blank" rel="noopener noreferrer">Open ${escapeHtml(
+              getPlatformDisplayName(p.platform)
+            )} &#8599;</a>
+              <button type="button" class="copy-link-btn" data-copy-url="${escapeHtml(
+                p.platformPostUrl
+              )}">Copy</button>
+            </div>`;
           }
           if (p.error) {
             return `<span class="error-note">${escapeHtml(p.platform)}: ${escapeHtml(p.error)}</span>`;
@@ -600,7 +864,16 @@ function renderPosts(posts) {
         <td>
           <div class="post-cell">
             ${thumb}
-            <div class="post-snippet">${escapeHtml(post.content)}</div>
+            <div>
+              <div class="post-snippet">${escapeHtml(post.content)}</div>
+              ${
+                post.mediaUrl
+                  ? `<div style="margin-top:4px;"><a class="url-link" href="${escapeHtml(
+                      post.mediaUrl
+                    )}" target="_blank" rel="noopener noreferrer">Uploaded Media &#8599;</a></div>`
+                  : ''
+              }
+            </div>
           </div>
         </td>
         <td><div class="url-list">${platformBadges || '—'}</div></td>
@@ -633,6 +906,7 @@ function renderPosts(posts) {
   els.postsTbody.querySelectorAll('.sync-row-btn').forEach((btn) => {
     btn.addEventListener('click', () => syncSinglePost(btn.dataset.postId, btn));
   });
+  bindCopyButtons(els.postsTbody);
 }
 
 async function loadPosts() {
@@ -738,6 +1012,10 @@ function bindEvents() {
     clearMedia();
   });
 
+  els.convertVideoToggle.addEventListener('change', updateVoiceoverControls);
+  els.audioPresetSelect.addEventListener('change', updateVoiceoverControls);
+  els.buildVideoBtn.addEventListener('click', buildVideoFromImageAndAudio);
+
   els.generateCaptionBtn.addEventListener('click', generateCaption);
   els.captionTextarea.addEventListener('input', updateCharCount);
 
@@ -759,8 +1037,9 @@ async function init() {
   setDefaultScheduleTime();
   bindEvents();
   updateCharCount();
+  updateVoiceoverControls();
   updateSummary();
-  await Promise.all([checkHealth(), loadAccounts(), loadPosts()]);
+  await Promise.all([checkHealth(), loadAccounts(), loadAudioPresets(), loadPosts()]);
 }
 
 init();

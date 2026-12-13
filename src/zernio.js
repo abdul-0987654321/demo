@@ -1,3 +1,5 @@
+const fs = require('node:fs/promises');
+
 const ZERNIO_BASE_URL = 'https://zernio.com/api/v1';
 
 const ALLOWED_MEDIA_TYPES = new Set([
@@ -107,7 +109,13 @@ function normalizePost(rawResponse) {
       accountId: entry.accountId?._id || entry.accountId || null,
       status: entry.status || post.status || 'unknown',
       platformPostId: entry.platformPostId || null,
-      platformPostUrl: entry.platformPostUrl || entry.url || null,
+      platformPostUrl:
+        entry.platformPostUrl ||
+        entry.url ||
+        entry.shareUrl ||
+        entry.postUrl ||
+        entry.permalink ||
+        null,
       error: entry.error || entry.errorMessage || null,
     })),
   };
@@ -200,11 +208,47 @@ async function getPostById(postId) {
   return normalizePost(data);
 }
 
+/**
+ * Uploads a local file directly to Zernio storage via presign + HTTP PUT.
+ * @param {{ filePath: string, filename: string, contentType: string }} params
+ * @returns {Promise<{ publicUrl: string, sizeBytes: number }>}
+ */
+async function uploadFileToZernio({ filePath, filename, contentType }) {
+  const buffer = await fs.readFile(filePath);
+  const presign = await createMediaPresign({
+    filename,
+    contentType,
+    size: buffer.length,
+  });
+
+  const putRes = await fetch(presign.uploadUrl, {
+    method: 'PUT',
+    headers: {
+      'Content-Type': contentType,
+      'Content-Length': String(buffer.length),
+    },
+    body: buffer,
+  });
+
+  if (!putRes.ok) {
+    throw new ZernioError(
+      `Direct upload to Zernio storage failed (${putRes.status}).`,
+      502
+    );
+  }
+
+  return {
+    publicUrl: presign.publicUrl,
+    sizeBytes: buffer.length,
+  };
+}
+
 module.exports = {
   ALLOWED_MEDIA_TYPES,
   ZernioError,
   getAccounts,
   createMediaPresign,
+  uploadFileToZernio,
   createPost,
   getPostById,
 };
