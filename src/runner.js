@@ -1,0 +1,237 @@
+import { existsSync } from 'node:fs';
+import path from 'node:path';
+import { getTopicByIndex, TOPICS } from './topics.js';
+import { generatePostCopy } from './copywriter.js';
+import { renderCarouselSlides } from './renderer.js';
+import { publishPost, uploadLocalMediaToZernio } from './zernio.js';
+import { sendRunReportEmail } from './email.js';
+import { appendHistory, appendLog, getState, saveState } from './store.js';
+
+let isRunning = false;
+
+export function getNextScheduledRuns() {
+  const slots = [
+    { label: 'Slot 1', cron: process.env.CRON_SLOT_1?.trim() || '0 10 * * *' },
+    { label: 'Slot 2', cron: process.env.CRON_SLOT_2?.trim() || '0 19 * * *' },
+  ];
+
+  const now = new Date();
+  return slots.map(({ label, cron }) => {
+    const parts = cron.split(/\s+/);
+    const min = Number.parseInt(parts[0], 10);
+    const hour = Number.parseInt(parts[1], 10);
+
+    if (!Number.isFinite(min) || !Number.isFinite(hour)) {
+      return { label, cron, utc: cron, pkt: 'Custom cron' };
+    }
+
+    const candidate = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), hour, min, 0)
+    );
+    if (candidate <= now) {
+      candidate.setUTCDate(candidate.getUTCDate() + 1);
+    }
+
+    const utc = candidate.toISOString().replace('T', ' ').slice(0, 16) + ' UTC';
+    const pktDate = new Date(candidate.getTime() + 5 * 60 * 60 * 1000);
+    const pkt = pktDate.toISOString().replace('T', ' ').slice(0, 16) + ' PKT';
+    return { label, cron, utc, pkt };
+  });
+}
+
+export function isRunLocked() {
+  return isRunning;
+}
+
+export async function runAutomationSlot({
+  slotLabel = 'Manual',
+  dryRunOverride = null,
+  mockOpenAI = false,
+  advanceState = true,
+} = {}) {
+  if (isRunning) {
+    throw new Error('Another automation run is already in progress. Skipping overlap.');
+  }
+
+  isRunning = true;
+  const runAtUtc = new Date().toISOString();
+  const dryRun =
+    dryRunOverride !== null
+      ? Boolean(dryRunOverride)
+      : String(process.env.DRY_RUN ?? 'true').toLowerCase() !== 'false';
+
+  const state = await getState();
+  const topic = getTopicByIndex(state.nextTopicIndex);
+  const cycleNumber = state.cycleNumber;
+  const runId = `cycle-${cycleNumber}-topic-${topic.index}-${Date.now()}`;
+
+  await appendLog('info', `Starting ${slotLabel} run for Topic #${topic.index} (Cycle ${cycleNumber})`, {
+    topicTitle: topic.title,
+    dryRun,
+    mockOpenAI,
+  });
+
+  const report = {
+    id: runId,
+    runAtUtc,
+    slotLabel,
+    topicIndex: topic.index,
+    topicType: topic.type,
+    mediaKind: topic.type,
+    topicTitle: topic.title,
+    cycleNumber,
+    status: dryRun ? 'dry_run' : 'published',
+    facebookUrl: null,
+    instagramUrl: null,
+    captionPreview: '',
+    hashtags: [],
+    previewImages: [],
+    error: null,
+    nextRuns: getNextScheduledRuns(),
+  };
+
+  try {
+    const previousAngles = state.usedAngles?.[String(topic.index)] || [];
+    const copy = await generatePostCopy({
+      topic,
+      cycleNumber,
+      previousAngles,
+      mock: mockOpenAI,
+    });
+
+    report.captionPreview = copy.fullCaption;
+    report.hashtags = copy.hashtags;
+
+    // Determine whether this run posts an MP4 clip or a 5-slide PNG carousel
+    let useClipPath = null;
+    if (topic.type === 'clip' && topic.clipPath) {
+      const resolvedClip = path.resolve(topic.clipPath);
+      if (existsSync(resolvedClip)) {
+        useClipPath = resolvedClip;
+        report.mediaKind = 'clip';
+      } else {
+        await appendLog(
+          'warn',
+          `Clip missing at ${topic.clipPath}; falling back cleanly to 5-slide carousel.`
+        );
+        report.mediaKind = 'carousel_fallback';
+      }
+    }
+
+    let renderedSlides = [];
+    if (!useClipPath) {
+      const outputDir = path.resolve('media', runId);
+      renderedSlides = await renderCarouselSlides({
+        slides: copy.slides,
+        outputDir,
+      });
+      report.previewImages = renderedSlides.map(
+        (s) => `/media/${runId}/${s.filename}`
+      );
+      await appendLog('info', `Rendered 5 PNG slides in media/${runId}`);
+    }
+
+    if (dryRun) {
+      await appendLog(
+        'info',
+        `DRY RUN — skipped Zernio publish for Topic #${topic.index} (${report.mediaKind})`
+      );
+    } else {
+      const fbAccountId = process.env.ZERNIO_FB_ACCOUNT_ID?.trim() || null;
+      const igAccountId = process.env.ZERNIO_IG_ACCOUNT_ID?.trim() || null;
+
+      if (!igAccountId) {
+        await appendLog(
+          'info',
+          'ZERNIO_IG_ACCOUNT_ID is not set — publishing to Facebook Page only.'
+        );
+      }
+
+      const mediaItems = [];
+      if (useClipPath) {
+        const videoUrl = await uploadLocalMediaToZernio(useClipPath, 'video/mp4');
+        mediaItems.push({ type: 'video', url: videoUrl });
+      } else {
+        for (const slide of renderedSlides) {
+          const imgUrl = await uploadLocalMediaToZernio(slide.filePath, 'image/png');
+          mediaItems.push({ type: 'image', url: imgUrl });
+        }
+      }
+
+      const zernioRes = await publishPost({
+        fullCaption: copy.fullCaption,
+        mediaItems,
+        fbAccountId,
+        igAccountId,
+      });
+
+      report.facebookUrl = zernioRes.facebookUrl;
+      report.instagramUrl = zernioRes.instagramUrl;
+      report.zernioPostId = zernioRes.zernioPostId;
+      report.status =
+        zernioRes.status === 'failed' ? 'error' : 'published';
+      if (zernioRes.status === 'failed') {
+        report.error = 'Zernio reported post status as failed.';
+      }
+
+      await appendLog('info', `Published Topic #${topic.index} via Zernio`, {
+        zernioPostId: zernioRes.zernioPostId,
+        facebookUrl: zernioRes.facebookUrl,
+        instagramUrl: zernioRes.instagramUrl,
+      });
+    }
+
+    if (advanceState) {
+      const isLastTopic = topic.index >= TOPICS.length;
+      const nextIndex = isLastTopic ? 1 : topic.index + 1;
+      const nextCycle = isLastTopic ? cycleNumber + 1 : cycleNumber;
+
+      await saveState((cur) => {
+        const prevList = cur.usedAngles?.[String(topic.index)] || [];
+        return {
+          ...cur,
+          nextTopicIndex: nextIndex,
+          cycleNumber: nextCycle,
+          lastRunAt: runAtUtc,
+          lastSlot: slotLabel,
+          totalRuns: (cur.totalRuns || 0) + 1,
+          totalPublished:
+            dryRun || report.status === 'error'
+              ? cur.totalPublished || 0
+              : (cur.totalPublished || 0) + 1,
+          usedAngles: {
+            ...(cur.usedAngles || {}),
+            [String(topic.index)]: [...prevList.slice(-4), copy.angle],
+          },
+        };
+      });
+    }
+
+    report.nextRuns = getNextScheduledRuns();
+    await appendHistory(report);
+  } catch (err) {
+    report.status = 'error';
+    report.error = err.message || 'Unknown automation error';
+    await appendLog('error', `Run failed for Topic #${topic.index}: ${report.error}`);
+    await appendHistory(report);
+  } finally {
+    isRunning = false;
+  }
+
+  // Send Resend report email (always on live/error, or on dry-run if SEND_EMAIL_ON_DRY_RUN=true)
+  const sendOnDryRun =
+    String(process.env.SEND_EMAIL_ON_DRY_RUN ?? 'false').toLowerCase() === 'true';
+
+  if (!dryRun || report.status === 'error' || sendOnDryRun) {
+    try {
+      const emailRes = await sendRunReportEmail(report);
+      if (emailRes.sent) {
+        await appendLog('info', 'Resend daily report email sent.', { id: emailRes.id });
+      }
+    } catch (emailErr) {
+      await appendLog('error', `Failed to send Resend email: ${emailErr.message}`);
+    }
+  }
+
+  return report;
+}

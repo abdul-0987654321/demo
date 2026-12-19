@@ -1,83 +1,56 @@
-# Social Posting Studio (IG, FB & TikTok MVP)
+# Abdul Dev — Automated Social Media Posting & Dashboard
 
-A lightweight Node.js (Express) + vanilla HTML/CSS/JS MVP web app for generating Instagram, Facebook, and TikTok captions with OpenAI ChatGPT and publishing or scheduling media posts directly via the Zernio API.
+Standalone Node.js (ESM) + Express app that runs 100% automatically on a daily UTC schedule (2 posts/day), generating 5-slide `1080x1350` PNG carousels (or posting pre-split MP4 demo clips), publishing to Facebook Page & Instagram via **Zernio**, and sending daily HTML reports via **Resend**.
 
 ## Features
 
-- **Connected Accounts Bar**: Fetches connected Instagram, Facebook Page, and TikTok accounts from Zernio (`GET /v1/accounts`).
-- **Direct-to-Storage Media Upload**: Requests a Zernio presigned URL (`POST /v1/media/presign`) and uploads images (`JPG`, `PNG`) or videos (`MP4`, `MOV`) directly from the browser via `PUT` with a live progress bar—no media files are stored on the Node.js server.
-- **ChatGPT AI Caption Generator**: Generates a German or English caption + 8–12 relevant hashtags tailored to your topic/notes and tone (`Friendly`, `Luxury`, `Promotional`) using the OpenAI API (`gpt-4o-mini` by default).
-- **Publish Now or Schedule**: Publishes immediately or schedules posts (`Europe/Zurich` default, or selectable timezone) via Zernio (`POST /v1/posts`).
-- **Local Post History & Live Status Sync**: Stores post records locally in `posts.json` and syncs live status and published platform URLs from Zernio (`GET /v1/posts/{id}`).
+- **Zero-Approval Automation**: Runs automatically via `node-cron` (`CRON_SLOT_1`, `CRON_SLOT_2` in UTC) with mutex overlap protection.
+- **28-Topic Continuous Rotation**: Tracks `nextTopicIndex` and `cycleNumber` in `data/state.json` and rotates continuously without repeating angles.
+- **Pure Node.js Slide Renderer**: Generates crisp `1080x1350` PNGs using `sharp` + SVG templates (`#04342C` / `#E1F5EE` / `#9FE1CB`) with zero headless browser overhead.
+- **Clip Days + Safe Fallback**: Topics `5`, `12`, `19`, `26` publish `clips/clip-1.mp4` .. `clip-4.mp4` (or automatically fall back to a 5-slide carousel if a clip file is missing).
+- **Facebook-First + Instagram Ready**: Publishes to Facebook Page when `ZERNIO_FB_ACCOUNT_ID` is set, and automatically includes Instagram once `ZERNIO_IG_ACCOUNT_ID` is added.
+- **Public Comment Auto-Reply (`npm run setup-comments`)**: Sets up keyword-triggered public `commentReply` automations in Zernio (no private DMs).
+- **Resend Daily Email Reports**: Sends HTML run summaries (status, live post links, errors, next UTC/PKT schedule) to `NOTIFICATION_EMAIL`.
+- **Keep-Alive**: Built-in `/health` self-ping every 4.5 minutes + `.github/workflows/keepalive.yml` every 10 minutes.
 
-## Prerequisites
-
-- **Node.js** v18+ (tested on v24)
-- **OpenAI API Key** (`OPENAI_API_KEY`)
-- **Zernio API Key** (`ZERNIO_API_KEY`) with Instagram, Facebook Page, and/or TikTok accounts connected in Zernio
-
-## Quick Start
+## Local Setup & Testing
 
 1. **Install dependencies:**
-
    ```bash
    npm install
    ```
 
-2. **Configure environment variables:**
-
-   Copy `.env.example` to `.env` and fill in your API keys:
-
+2. **Create `.env` from `.env.example`:**
    ```bash
    cp .env.example .env
    ```
+   Fill in `OPENAI_API_KEY`, `ZERNIO_API_KEY`, `ZERNIO_FB_ACCOUNT_ID`, `RESEND_API_KEY`, etc.
 
-   On Windows PowerShell:
+3. **Run a local dry-run test (generates 5 PNGs in `media/`):**
+   ```bash
+   # With OPENAI_API_KEY configured:
+   npm run generate:test
 
-   ```powershell
-   Copy-Item .env.example .env
+   # Or offline with mock copy (no OpenAI key needed):
+   npm run generate:test -- --mock
    ```
 
-   Edit `.env`:
-
-   ```env
-   PORT=3000
-   OPENAI_API_KEY=sk-proj-...
-   ZERNIO_API_KEY=sk_...
-   ```
-
-3. **Run the app:**
-
+4. **Start the server & open dashboard:**
    ```bash
    npm start
    ```
+   Visit `http://localhost:3000` and `http://localhost:3000/health`.
 
-4. Open **http://localhost:3000** in your browser.
+5. **Optional — Split demo videos & set up public comment replies:**
+   ```bash
+   npm run split-clips
+   npm run setup-comments
+   ```
 
-## Project Structure
+## Render Deployment
 
-```text
-├── index.js            # Express server & API routes
-├── package.json
-├── .env.example
-├── posts.json          # Auto-created local JSON post history
-├── src/
-│   ├── openai.js       # OpenAI ChatGPT caption + hashtag generator
-│   ├── store.js        # Atomic local JSON storage (posts.json)
-│   └── zernio.js       # Zernio v1 API client
-└── public/
-    ├── index.html      # Single-page dashboard
-    ├── styles.css      # Clean responsive styling
-    └── app.js          # Direct presigned PUT upload & UI logic
-```
-
-## API Routes (Backend)
-
-- `GET /health`, `GET /api/health` — Checks server status and whether API keys are configured.
-- `GET /api/accounts` — Proxies Zernio `GET /v1/accounts` (filtered to Instagram, Facebook & TikTok).
-- `POST /api/media/presign` — Proxies Zernio `POST /v1/media/presign` and returns `{ uploadUrl, publicUrl }`.
-- `POST /api/captions/generate` — Generates caption + 8–12 hashtags via the `openai` SDK.
-- `GET /api/posts` — Reads local post history from `posts.json`.
-- `POST /api/posts` — Publishes or schedules via Zernio `POST /v1/posts` and saves to `posts.json`.
-- `POST /api/posts/:id/sync` — Syncs a single post's status from Zernio `GET /v1/posts/{id}`.
-- `POST /api/posts/sync-all` — Syncs all stored posts with Zernio.
+1. Connect this GitHub repository to **Render** as a **Web Service** (or use `render.yaml` Blueprint).
+2. Build Command: `npm install` · Start Command: `npm start` · Health Check Path: `/health`.
+3. Add environment variables in Render Dashboard (`APP_BASE_URL`, `OPENAI_API_KEY`, `ZERNIO_API_KEY`, `ZERNIO_PROFILE_ID`, `ZERNIO_FB_ACCOUNT_ID`, `ZERNIO_IG_ACCOUNT_ID`, `RESEND_API_KEY`, `ADMIN_TOKEN`).
+4. Keep `DRY_RUN=true` for initial verification, then set `DRY_RUN=false` to go live.
+5. In GitHub repo **Settings → Secrets and variables → Actions**, add `RENDER_HEALTH_URL` (e.g. `https://your-app.onrender.com/health`) to enable `.github/workflows/keepalive.yml`.

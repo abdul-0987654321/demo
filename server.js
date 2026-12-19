@@ -1,0 +1,175 @@
+import 'dotenv/config';
+import express from 'express';
+import cron from 'node-cron';
+import path from 'node:path';
+import { getTopicByIndex } from './src/topics.js';
+import { appendLog, getHistory, getLogs, getState } from './src/store.js';
+import {
+  getNextScheduledRuns,
+  isRunLocked,
+  runAutomationSlot,
+} from './src/runner.js';
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+const CRON_SLOT_1 = process.env.CRON_SLOT_1?.trim() || '0 10 * * *';
+const CRON_SLOT_2 = process.env.CRON_SLOT_2?.trim() || '0 19 * * *';
+
+app.use(express.json());
+app.use('/media', express.static(path.resolve('media')));
+app.use(express.static(path.resolve('public')));
+
+function isDryRun() {
+  return String(process.env.DRY_RUN ?? 'true').toLowerCase() !== 'false';
+}
+
+function getPlatformStatus() {
+  return {
+    facebook: Boolean(process.env.ZERNIO_FB_ACCOUNT_ID?.trim()),
+    instagram: Boolean(process.env.ZERNIO_IG_ACCOUNT_ID?.trim()),
+  };
+}
+
+function requireAdminToken(req, res, next) {
+  const expected = process.env.ADMIN_TOKEN?.trim();
+  if (!expected) return next();
+
+  const provided =
+    req.headers['x-admin-token']?.toString().trim() ||
+    req.query?.token?.toString().trim() ||
+    req.body?.token?.toString().trim();
+
+  if (provided !== expected) {
+    return res.status(401).json({ error: 'Invalid or missing ADMIN_TOKEN.' });
+  }
+  return next();
+}
+
+app.get('/favicon.ico', (_req, res) => res.status(204).end());
+
+app.get('/health', async (_req, res) => {
+  const state = await getState();
+  res.json({
+    ok: true,
+    uptime: Math.round(process.uptime()),
+    dryRun: isDryRun(),
+    nextTopicIndex: state.nextTopicIndex,
+    cycleNumber: state.cycleNumber,
+    platforms: getPlatformStatus(),
+    schedule: [CRON_SLOT_1, CRON_SLOT_2],
+  });
+});
+
+app.get('/api/dashboard', async (_req, res) => {
+  const [state, history, logs] = await Promise.all([
+    getState(),
+    getHistory(30),
+    getLogs(40),
+  ]);
+  const nextTopic = getTopicByIndex(state.nextTopicIndex);
+
+  res.json({
+    ok: true,
+    uptime: Math.round(process.uptime()),
+    dryRun: isDryRun(),
+    running: isRunLocked(),
+    adminTokenRequired: Boolean(process.env.ADMIN_TOKEN?.trim()),
+    platforms: getPlatformStatus(),
+    state,
+    nextTopic,
+    nextRuns: getNextScheduledRuns(),
+    history,
+    logs,
+  });
+});
+
+app.post('/api/run/preview', requireAdminToken, async (req, res) => {
+  try {
+    const useMock =
+      req.query?.mock === '1' ||
+      req.body?.mock === true ||
+      !process.env.OPENAI_API_KEY?.trim();
+
+    const report = await runAutomationSlot({
+      slotLabel: 'Preview (Dry Run)',
+      dryRunOverride: true,
+      mockOpenAI: useMock,
+      advanceState: false,
+    });
+    res.json({ ok: true, report, usedMock: useMock });
+  } catch (err) {
+    res.status(409).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/run/now', requireAdminToken, async (_req, res) => {
+  try {
+    const report = await runAutomationSlot({
+      slotLabel: 'Manual Run',
+      dryRunOverride: null,
+      advanceState: true,
+    });
+    res.json({ ok: true, report });
+  } catch (err) {
+    res.status(409).json({ ok: false, error: err.message });
+  }
+});
+
+function startCronJobs() {
+  const registerSlot = (expr, slotLabel) => {
+    if (!cron.validate(expr)) {
+      appendLog('error', `Invalid cron expression for ${slotLabel}: ${expr}`).catch(
+        () => {}
+      );
+      return;
+    }
+    cron.schedule(
+      expr,
+      () => {
+        runAutomationSlot({ slotLabel, advanceState: true }).catch((err) => {
+          appendLog('error', `${slotLabel} failed: ${err.message}`).catch(() => {});
+        });
+      },
+      { timezone: 'UTC' }
+    );
+  };
+
+  registerSlot(CRON_SLOT_1, 'Slot 1 (UTC)');
+  registerSlot(CRON_SLOT_2, 'Slot 2 (UTC)');
+}
+
+function startSelfKeepAlive() {
+  const rawBase =
+    process.env.APP_BASE_URL?.trim() || process.env.RENDER_EXTERNAL_URL?.trim();
+  if (!rawBase) return;
+
+  const healthUrl = `${rawBase.replace(/\/+$/, '')}/health`;
+  const intervalMs = Math.round(4.5 * 60 * 1000);
+
+  setInterval(async () => {
+    try {
+      await fetch(healthUrl, { signal: AbortSignal.timeout(10_000) });
+    } catch {
+      // Safe no-op on transient network errors
+    }
+  }, intervalMs).unref();
+}
+
+export function startServer() {
+  startCronJobs();
+  startSelfKeepAlive();
+
+  return app.listen(PORT, () => {
+    appendLog(
+      'info',
+      `Abdul Dev automation server listening on port ${PORT} (DRY_RUN=${isDryRun()})`
+    ).catch(() => {});
+  });
+}
+
+const entryArg = process.argv[1] ? process.argv[1].replace(/\\/g, '/') : '';
+if (import.meta.url === `file://${entryArg}` || entryArg.endsWith('/server.js')) {
+  startServer();
+}
+
+export default app;

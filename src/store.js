@@ -1,94 +1,107 @@
-const fs = require('node:fs/promises');
-const path = require('node:path');
+import fs from 'node:fs/promises';
+import path from 'node:path';
 
-const DATA_FILE = path.join(__dirname, '..', 'posts.json');
+const DEFAULT_STATE = {
+  nextTopicIndex: 1,
+  cycleNumber: 1,
+  lastRunAt: null,
+  lastSlot: null,
+  totalRuns: 0,
+  totalPublished: 0,
+  usedAngles: {},
+};
 
-let writeQueue = Promise.resolve();
+let writeChain = Promise.resolve();
 
-/**
- * Ensures the JSON data file exists and returns parsed posts array.
- * @returns {Promise<Array<object>>}
- */
-async function readPosts() {
+export function getDataDir() {
+  return process.env.DATA_DIR?.trim()
+    ? path.resolve(process.env.DATA_DIR.trim())
+    : path.resolve(process.cwd(), 'data');
+}
+
+function getFilePath(filename) {
+  return path.join(getDataDir(), filename);
+}
+
+async function ensureDir() {
+  await fs.mkdir(getDataDir(), { recursive: true });
+}
+
+async function readJson(filename, fallback) {
+  await ensureDir();
+  const filePath = getFilePath(filename);
   try {
-    const raw = await fs.readFile(DATA_FILE, 'utf8');
-    if (!raw.trim()) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    const raw = await fs.readFile(filePath, 'utf8');
+    if (!raw.trim()) return structuredClone(fallback);
+    return JSON.parse(raw);
   } catch (err) {
     if (err.code === 'ENOENT') {
-      await fs.writeFile(DATA_FILE, '[]\n', 'utf8');
-      return [];
+      await atomicWriteJson(filename, fallback);
+      return structuredClone(fallback);
     }
     throw err;
   }
 }
 
-/**
- * Persists the posts array atomically via a serialized write queue.
- * @param {Array<object>} posts
- * @returns {Promise<void>}
- */
-function writePosts(posts) {
-  const nextWrite = writeQueue.then(async () => {
-    const tempPath = `${DATA_FILE}.tmp`;
-    await fs.writeFile(tempPath, `${JSON.stringify(posts, null, 2)}\n`, 'utf8');
-    await fs.rename(tempPath, DATA_FILE);
+function atomicWriteJson(filename, data) {
+  const op = writeChain.then(async () => {
+    await ensureDir();
+    const filePath = getFilePath(filename);
+    const tmpPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    await fs.writeFile(tmpPath, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+    await fs.rename(tmpPath, filePath);
   });
-  writeQueue = nextWrite.catch(() => {});
-  return nextWrite;
+  writeChain = op.catch(() => {});
+  return op;
 }
 
-/**
- * Lists all posts sorted newest-first.
- * @returns {Promise<Array<object>>}
- */
-async function listPosts() {
-  const posts = await readPosts();
-  return posts.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+export async function getState() {
+  const state = await readJson('state.json', DEFAULT_STATE);
+  return { ...DEFAULT_STATE, ...state };
 }
 
-/**
- * Adds a new post record to posts.json.
- * @param {object} postRecord
- * @returns {Promise<object>}
- */
-async function addPost(postRecord) {
-  const posts = await readPosts();
-  posts.unshift(postRecord);
-  await writePosts(posts);
-  return postRecord;
+export async function saveState(updater) {
+  const current = await getState();
+  const next = typeof updater === 'function' ? updater(current) : { ...current, ...updater };
+  await atomicWriteJson('state.json', next);
+  return next;
 }
 
-/**
- * Finds a single post by its local ID or Zernio post ID.
- * @param {string} id
- * @returns {Promise<object|null>}
- */
-async function findPost(id) {
-  const posts = await readPosts();
-  return posts.find((p) => p.id === id || p.zernioPostId === id) || null;
+export async function getHistory(limit = 50) {
+  const list = await readJson('history.json', []);
+  const items = Array.isArray(list) ? list : [];
+  return limit ? items.slice(0, limit) : items;
 }
 
-/**
- * Updates an existing post record by local ID or Zernio post ID.
- * @param {string} id
- * @param {function(object): object} updater
- * @returns {Promise<object|null>}
- */
-async function updatePost(id, updater) {
-  const posts = await readPosts();
-  const index = posts.findIndex((p) => p.id === id || p.zernioPostId === id);
-  if (index === -1) return null;
-
-  posts[index] = updater(posts[index]);
-  await writePosts(posts);
-  return posts[index];
+export async function appendHistory(entry) {
+  const list = await getHistory(0);
+  list.unshift(entry);
+  const trimmed = list.slice(0, 200);
+  await atomicWriteJson('history.json', trimmed);
+  return entry;
 }
 
-module.exports = {
-  listPosts,
-  addPost,
-  findPost,
-  updatePost,
-};
+export async function getLogs(limit = 80) {
+  const list = await readJson('logs.json', []);
+  const items = Array.isArray(list) ? list : [];
+  return limit ? items.slice(0, limit) : items;
+}
+
+export async function appendLog(level, message, meta = null) {
+  const entry = {
+    ts: new Date().toISOString(),
+    level,
+    message,
+    ...(meta ? { meta } : {}),
+  };
+  const prefix = `[${entry.ts}] [${level.toUpperCase()}]`;
+  if (level === 'error') {
+    console.error(prefix, message, meta || '');
+  } else {
+    console.log(prefix, message);
+  }
+  const list = await getLogs(0);
+  list.unshift(entry);
+  await atomicWriteJson('logs.json', list.slice(0, 250));
+  return entry;
+}

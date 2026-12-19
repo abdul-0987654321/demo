@@ -3,11 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Social Posting Studio — IG, FB &amp; TikTok MVP</title>
+    <title>Abdul Dev — Automated Social Dashboard</title>
     <link
       rel="icon"
       type="image/svg+xml"
-      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%232563eb'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='700' font-size='28'%3ESP%3C/text%3E%3C/svg%3E"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2304342C'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%239FE1CB' font-family='sans-serif' font-weight='700' font-size='26'%3EAD%3C/text%3E%3C/svg%3E"
     />
     <link rel="stylesheet" href="/styles.css" />
   </head>
@@ -15,313 +15,115 @@
     <header class="topbar">
       <div class="topbar-inner">
         <div class="brand">
-          <div class="brand-mark" aria-hidden="true">SP</div>
+          <div class="brand-badge">AD</div>
           <div>
-            <h1>Social Posting Studio</h1>
-            <p class="subtitle">Instagram, Facebook &amp; TikTok MVP &middot; ChatGPT + Zernio</p>
+            <h1>ABDUL DEV &middot; Social Automation</h1>
+            <p class="subtitle">100% Autonomous Daily Posting &middot; abduldev.tech</p>
           </div>
         </div>
 
-        <div class="accounts-bar">
-          <div id="account-pills" class="account-pills" aria-live="polite">
-            <span class="pill pill-muted">Loading Zernio accounts...</span>
-          </div>
-          <button id="refresh-accounts-btn" type="button" class="btn btn-secondary btn-sm">
-            Refresh Accounts
-          </button>
+        <div class="status-pills" id="status-pills">
+          <span class="pill pill-muted">Loading status...</span>
         </div>
       </div>
     </header>
 
     <main class="container">
-      <div id="config-banner" class="banner banner-warning hidden" role="alert"></div>
-      <div id="toast-area" class="toast-area" aria-live="polite"></div>
+      <div id="toast-box" class="toast hidden" role="alert"></div>
 
-      <section class="composer-grid">
-        <!-- Left Column: Media + AI Caption -->
-        <div class="stack">
-          <!-- 1. Media Upload Card -->
-          <article class="card">
-            <div class="card-header">
-              <h2>1. Media Upload</h2>
-              <span class="hint">JPG, PNG, MP4, MOV &middot; Direct upload to Zernio</span>
-            </div>
+      <!-- KPI Overview Grid -->
+      <section class="grid-3">
+        <article class="card">
+          <div class="card-label">NEXT SCHEDULED TOPIC</div>
+          <h2 id="next-topic-title" class="card-title">Loading...</h2>
+          <p id="next-topic-meta" class="muted">Cycle 1 &middot; Topic #1</p>
+        </article>
 
-            <div
-              id="dropzone"
-              class="dropzone"
-              tabindex="0"
-              role="button"
-              aria-label="Upload image or video"
-            >
-              <input
-                id="media-input"
-                type="file"
-                accept="image/jpeg,image/png,video/mp4,video/quicktime,.jpg,.jpeg,.png,.mp4,.mov"
-                hidden
-              />
-              <div id="dropzone-empty" class="dropzone-empty">
-                <div class="upload-icon" aria-hidden="true">&#8679;</div>
-                <p><strong>Click to choose</strong> or drag &amp; drop an image or video</p>
-                <span class="hint">Large videos upload directly via presigned URL</span>
-              </div>
+        <article class="card">
+          <div class="card-label">DAILY SCHEDULE (UTC / PKT)</div>
+          <ul id="next-runs-list" class="schedule-list">
+            <li>Loading schedule...</li>
+          </ul>
+        </article>
 
-              <div id="media-preview-wrap" class="media-preview-wrap hidden">
-                <img id="preview-image" class="media-preview hidden" alt="Selected media preview" />
-                <video
-                  id="preview-video"
-                  class="media-preview hidden"
-                  controls
-                  playsinline
-                ></video>
-                <div class="media-meta">
-                  <div>
-                    <div id="media-filename" class="media-name"></div>
-                    <div id="media-details" class="hint"></div>
-                  </div>
-                  <button id="clear-media-btn" type="button" class="btn btn-ghost btn-sm">
-                    Remove
-                  </button>
-                </div>
-              </div>
-            </div>
-
-            <div id="upload-progress-wrap" class="progress-wrap hidden">
-              <div class="progress-header">
-                <span id="upload-status-text">Preparing upload...</span>
-                <span id="upload-percent-text">0%</span>
-              </div>
-              <div class="progress-track">
-                <div id="upload-progress-bar" class="progress-bar" style="width: 0%"></div>
-              </div>
-            </div>
-
-            <div class="voiceover-section">
-              <label class="checkbox-inline voiceover-toggle">
-                <input id="convert-video-toggle" type="checkbox" />
-                <span>Convert Image + Voiceover into 9:16 Video (MP4)</span>
-              </label>
-
-              <div id="voiceover-panel" class="voiceover-panel hidden">
-                <div class="field">
-                  <label for="audio-preset-select">Voiceover Audio</label>
-                  <select id="audio-preset-select">
-                    <option value="__custom__">Upload custom audio file...</option>
-                  </select>
-                </div>
-
-                <div id="custom-audio-wrap" class="field">
-                  <label for="custom-audio-input">Choose Audio File (MP3, M4A, WAV, OGG)</label>
-                  <input
-                    id="custom-audio-input"
-                    type="file"
-                    accept="audio/*,.mp3,.m4a,.wav,.ogg,.aac"
-                  />
-                </div>
-
-                <div class="voiceover-actions">
-                  <span class="hint">Combines your image + audio into a vertical TikTok/Reels MP4 on the server and uploads it to Zernio.</span>
-                  <button id="build-video-btn" type="button" class="btn btn-accent btn-sm">
-                    Create Video &amp; Upload
-                  </button>
-                </div>
-              </div>
-            </div>
-          </article>
-
-          <!-- 2. ChatGPT Caption Generator Card -->
-          <article class="card">
-            <div class="card-header">
-              <h2>2. AI Caption Generator</h2>
-              <span class="hint">Powered by OpenAI ChatGPT</span>
-            </div>
-
-            <div class="field">
-              <label for="topic-input">Topic / Notes</label>
-              <textarea
-                id="topic-input"
-                rows="3"
-                placeholder="e.g., New summer espresso tonic launch at our Zurich cafe, 20% off this weekend..."
-              ></textarea>
-            </div>
-
-            <div class="row-2">
-              <div class="field">
-                <label for="tone-select">Tone</label>
-                <select id="tone-select">
-                  <option value="Friendly">Friendly</option>
-                  <option value="Luxury">Luxury</option>
-                  <option value="Promotional">Promotional</option>
-                </select>
-              </div>
-
-              <div class="field">
-                <label for="language-select">Language</label>
-                <select id="language-select">
-                  <option value="German">German</option>
-                  <option value="English">English</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="actions-end">
-              <button id="generate-caption-btn" type="button" class="btn btn-accent">
-                Generate Caption with ChatGPT
-              </button>
-            </div>
-
-            <div class="divider"></div>
-
-            <div class="field">
-              <div class="label-row">
-                <label for="caption-textarea">Caption &amp; Hashtags (Editable)</label>
-                <span id="char-count" class="hint">0 / 2,200 chars</span>
-              </div>
-              <textarea
-                id="caption-textarea"
-                rows="7"
-                placeholder="Your generated caption and 8–12 hashtags will appear here, or type your own..."
-              ></textarea>
-            </div>
-          </article>
-        </div>
-
-        <!-- Right Column: Platforms, Schedule, Submit -->
-        <div class="stack">
-          <article class="card sticky-card">
-            <div class="card-header">
-              <h2>3. Publish Settings</h2>
-              <span class="hint">Select channels &amp; timing</span>
-            </div>
-
-            <div class="field">
-              <label>Target Platforms</label>
-              <div id="platform-list" class="platform-list">
-                <div class="empty-inline">Loading connected Instagram, Facebook &amp; TikTok accounts...</div>
-              </div>
-            </div>
-
-            <div id="tiktok-settings-panel" class="tiktok-settings hidden">
-              <div class="tiktok-settings-header">
-                <strong>TikTok Post Options</strong>
-                <span class="hint">Requires image or video</span>
-              </div>
-              <div class="field">
-                <label for="tiktok-privacy">Visibility / Privacy</label>
-                <select id="tiktok-privacy">
-                  <option value="PUBLIC_TO_EVERYONE">Public to Everyone</option>
-                  <option value="MUTUAL_FOLLOW_FRIENDS">Friends (Mutual Followers)</option>
-                  <option value="FOLLOWER_OF_CREATOR">Followers Only</option>
-                  <option value="SELF_ONLY">Only Me (Private)</option>
-                </select>
-              </div>
-              <div class="checkbox-row">
-                <label class="checkbox-inline">
-                  <input id="tiktok-allow-comment" type="checkbox" checked />
-                  <span>Allow Comments</span>
-                </label>
-                <label class="checkbox-inline">
-                  <input id="tiktok-allow-duet" type="checkbox" checked />
-                  <span>Allow Duet</span>
-                </label>
-                <label class="checkbox-inline">
-                  <input id="tiktok-allow-stitch" type="checkbox" checked />
-                  <span>Allow Stitch</span>
-                </label>
-              </div>
-            </div>
-
-            <div class="divider"></div>
-
-            <div class="field">
-              <label>Timing</label>
-              <div class="segmented" role="radiogroup" aria-label="Publish timing">
-                <label class="segment-option">
-                  <input type="radio" name="publish-mode" value="now" checked />
-                  <span>Publish Now</span>
-                </label>
-                <label class="segment-option">
-                  <input type="radio" name="publish-mode" value="schedule" />
-                  <span>Schedule Date &amp; Time</span>
-                </label>
-              </div>
-            </div>
-
-            <div id="schedule-fields" class="schedule-fields hidden">
-              <div class="field">
-                <label for="schedule-datetime">Date &amp; Time</label>
-                <input id="schedule-datetime" type="datetime-local" />
-              </div>
-              <div class="field">
-                <label for="schedule-timezone">Timezone</label>
-                <select id="schedule-timezone">
-                  <option value="Europe/Zurich">Europe/Zurich</option>
-                  <option value="Europe/Berlin">Europe/Berlin</option>
-                  <option value="Europe/Vienna">Europe/Vienna</option>
-                  <option value="Europe/London">Europe/London</option>
-                  <option value="UTC">UTC</option>
-                  <option value="America/New_York">America/New_York</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="summary-box">
-              <div class="summary-row">
-                <span>Media</span>
-                <strong id="summary-media">None</strong>
-              </div>
-              <div class="summary-row">
-                <span>Platforms</span>
-                <strong id="summary-platforms">0 selected</strong>
-              </div>
-              <div class="summary-row">
-                <span>Delivery</span>
-                <strong id="summary-delivery">Publish immediately</strong>
-              </div>
-            </div>
-
-            <button id="submit-post-btn" type="button" class="btn btn-primary btn-block">
-              Publish Now
+        <article class="card">
+          <div class="card-label">CONTROLS (ZERO-APPROVAL MODE)</div>
+          <div id="admin-token-wrap" class="token-wrap hidden">
+            <input
+              id="admin-token-input"
+              type="password"
+              placeholder="Enter ADMIN_TOKEN to trigger runs"
+              autocomplete="off"
+            />
+          </div>
+          <div class="btn-group">
+            <button id="preview-btn" type="button" class="btn btn-secondary">
+              Preview Next Post (Dry Run)
             </button>
-
-            <div id="live-links-box" class="live-links-box hidden" aria-live="polite"></div>
-          </article>
-        </div>
+            <button id="run-now-btn" type="button" class="btn btn-primary">
+              Run Next Post Now
+            </button>
+          </div>
+          <p id="stats-line" class="muted small-note">Total runs: 0 &middot; Published: 0</p>
+        </article>
       </section>
 
-      <!-- Bottom Section: Posts Table -->
-      <section class="card table-card">
-        <div class="card-header table-header">
+      <!-- Published History -->
+      <section class="card">
+        <div class="section-header">
           <div>
-            <h2>Scheduled &amp; Published Posts</h2>
-            <p class="hint">Stored locally in <code>posts.json</code> &middot; Sync live status from Zernio</p>
+            <h2>Published &amp; Dry-Run History</h2>
+            <p class="muted">Click any carousel thumbnail to preview all 5 slides</p>
           </div>
-          <button id="sync-all-btn" type="button" class="btn btn-secondary">
-            Sync / Refresh Status
+          <button id="refresh-btn" type="button" class="btn btn-secondary btn-sm">
+            Refresh
           </button>
         </div>
 
         <div class="table-wrap">
-          <table class="posts-table">
+          <table class="history-table">
             <thead>
               <tr>
-                <th>Post</th>
-                <th>Platforms</th>
-                <th>Timing</th>
+                <th>Time (UTC)</th>
+                <th>Cycle / Topic</th>
+                <th>Preview</th>
                 <th>Status</th>
-                <th>Platform Post URLs</th>
-                <th class="col-actions">Action</th>
+                <th>Live Links</th>
               </tr>
             </thead>
-            <tbody id="posts-tbody">
+            <tbody id="history-tbody">
               <tr>
-                <td colspan="6" class="empty-table">Loading posts...</td>
+                <td colspan="5" class="empty-cell">Loading history...</td>
               </tr>
             </tbody>
           </table>
         </div>
       </section>
+
+      <!-- Recent Logs -->
+      <section class="card">
+        <div class="section-header">
+          <h2>Recent Live Logs</h2>
+          <span class="muted">Latest 40 events</span>
+        </div>
+        <div id="logs-box" class="logs-box">Loading logs...</div>
+      </section>
     </main>
+
+    <!-- Carousel Preview Modal -->
+    <div id="preview-modal" class="modal hidden" role="dialog" aria-modal="true">
+      <div class="modal-backdrop" id="modal-close-bg"></div>
+      <div class="modal-content">
+        <div class="modal-header">
+          <h3 id="modal-title">Carousel Preview</h3>
+          <button id="modal-close-btn" type="button" class="btn btn-secondary btn-sm">
+            Close
+          </button>
+        </div>
+        <div id="modal-slides" class="modal-slides"></div>
+        <div id="modal-caption" class="modal-caption"></div>
+      </div>
+    </div>
 
     <script src="/app.js"></script>
   </body>

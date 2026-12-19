@@ -1,0 +1,41 @@
+services:
+  - type: web
+    name: abdul-dev-social-automation
+    runtime: node
+    plan: free
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DRY_RUN
+        value: "true"
+      - key: OPENAI_MODEL
+        value: gpt-4o-mini
+      - key: RESEND_FROM_EMAIL
+        value: onboarding@resend.dev
+      - key: NOTIFICATION_EMAIL
+        value: abdulraheemq59@gmail.com
+      - key: CRON_SLOT_1
+        value: 0 10 * * *
+      - key: CRON_SLOT_2
+        value: 0 19 * * *
+      - key: SEND_EMAIL_ON_DRY_RUN
+        value: "false"
+      - key: APP_BASE_URL
+        sync: false
+      - key: ADMIN_TOKEN
+        sync: false
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: ZERNIO_API_KEY
+        sync: false
+      - key: ZERNIO_PROFILE_ID
+        sync: false
+      - key: ZERNIO_FB_ACCOUNT_ID
+        sync: false
+      - key: ZERNIO_IG_ACCOUNT_ID
+        sync: false
+      - key: RESEND_API_KEY
+        sync: false
