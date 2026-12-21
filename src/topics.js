@@ -179,11 +179,10 @@ export const TOPICS = [
   },
   {
     index: 26,
-    type: 'clip',
-    title: 'Demo 3 highlight — Live Menu Manager & WhatsApp orders',
-    clipPath: 'clips/clip-4.mp4',
+    type: 'carousel',
+    title: 'Live Menu Manager & WhatsApp orders',
     ctaKeyword: 'BOT',
-    angleHint: 'Real screen recording highlighting the live Menu Manager and incoming WhatsApp restaurant orders.',
+    angleHint: 'How restaurants and shops update items, prices, and receive structured WhatsApp orders.',
   },
   {
     index: 27,
