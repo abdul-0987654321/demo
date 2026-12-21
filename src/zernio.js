@@ -110,7 +110,6 @@ function extractUrls(postResponse) {
     status: post.status || 'unknown',
     facebookUrl: findUrl('facebook'),
     linkedinUrl: findUrl('linkedin'),
-    instagramUrl: findUrl('instagram'),
     platforms,
   };
 }
@@ -118,7 +117,6 @@ function extractUrls(postResponse) {
 export async function resolveConnectedTargets({ forceRefresh = false } = {}) {
   const envFb = process.env.ZERNIO_FB_ACCOUNT_ID?.trim() || null;
   const envLi = process.env.ZERNIO_LI_ACCOUNT_ID?.trim() || null;
-  const envIg = process.env.ZERNIO_IG_ACCOUNT_ID?.trim() || null;
   const envProfile = process.env.ZERNIO_PROFILE_ID?.trim() || null;
 
   let accounts = [];
@@ -146,13 +144,11 @@ export async function resolveConnectedTargets({ forceRefresh = false } = {}) {
 
   const fbAcc = pickAccount('facebook');
   const liAcc = pickAccount('linkedin');
-  const igAcc = pickAccount('instagram');
 
   return {
     fbAccountId: envFb || fbAcc?.accountId || null,
     liAccountId: envLi || liAcc?.accountId || null,
-    igAccountId: envIg || igAcc?.accountId || null,
-    profileId: envProfile || fbAcc?.profileId || liAcc?.profileId || igAcc?.profileId || null,
+    profileId: envProfile || fbAcc?.profileId || liAcc?.profileId || null,
     accounts,
   };
 }
@@ -169,7 +165,6 @@ export async function publishPost({
   mediaItems,
   fbAccountId,
   liAccountId,
-  igAccountId,
 }) {
   const targets = [];
   if (fbAccountId) {
@@ -178,13 +173,10 @@ export async function publishPost({
   if (liAccountId) {
     targets.push({ platform: 'linkedin', accountId: liAccountId });
   }
-  if (igAccountId) {
-    targets.push({ platform: 'instagram', accountId: igAccountId });
-  }
 
   if (targets.length === 0) {
     throw new Error(
-      'No connected Facebook, LinkedIn, or Instagram accounts found in Zernio.'
+      'No connected Facebook or LinkedIn accounts found in Zernio.'
     );
   }
 

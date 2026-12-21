@@ -56,11 +56,6 @@ export async function sendRunReportEmail(report) {
       `<a href="${escapeHtml(report.linkedinUrl)}" style="display:inline-block;padding:10px 16px;background:#04342C;color:#E1F5EE;text-decoration:none;border-radius:6px;font-weight:700;margin:0 8px 8px 0;">View LinkedIn Post &rarr;</a>`
     );
   }
-  if (report.instagramUrl) {
-    linksHtml.push(
-      `<a href="${escapeHtml(report.instagramUrl)}" style="display:inline-block;padding:10px 16px;background:#04342C;color:#E1F5EE;text-decoration:none;border-radius:6px;font-weight:700;margin:0 8px 8px 0;">View Instagram Post &rarr;</a>`
-    );
-  }
 
   const nextSlotsHtml = (report.nextRuns || [])
     .map(

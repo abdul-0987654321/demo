@@ -4,12 +4,12 @@ import { createCommentAutomation, resolveConnectedTargets } from './zernio.js';
 const TRIGGER_KEYWORDS = ['BOT', 'POST', 'yes', 'interested', 'need', 'price', 'demo'];
 
 async function main() {
-  const { fbAccountId, liAccountId, igAccountId, profileId } =
+  const { fbAccountId, liAccountId, profileId } =
     await resolveConnectedTargets({ forceRefresh: true });
 
-  if (!fbAccountId && !liAccountId && !igAccountId) {
+  if (!fbAccountId && !liAccountId) {
     throw new Error(
-      'No connected Facebook, LinkedIn, or Instagram accounts found. Check ZERNIO_API_KEY.'
+      'No connected Facebook or LinkedIn accounts found. Check ZERNIO_API_KEY.'
     );
   }
   if (!profileId) {
@@ -42,20 +42,6 @@ async function main() {
     console.log('LinkedIn public comment automation created:', JSON.stringify(liRes));
   } else {
     console.log('Skipping LinkedIn rule: not connected.');
-  }
-
-  if (igAccountId) {
-    const igRes = await createCommentAutomation({
-      profileId,
-      accountId: igAccountId,
-      name: 'Abdul Dev Instagram Public Reply',
-      keywords: TRIGGER_KEYWORDS,
-      commentReply:
-        'Here you can check the demos and contact me: abduldev.tech (link is also in my bio!)',
-    });
-    console.log('Instagram public comment automation created:', JSON.stringify(igRes));
-  } else {
-    console.log('Skipping Instagram rule: not connected (appeal pending).');
   }
 }
 

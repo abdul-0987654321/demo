@@ -87,7 +87,6 @@ export async function runAutomationSlot({
     status: dryRun ? 'dry_run' : 'published',
     facebookUrl: null,
     linkedinUrl: null,
-    instagramUrl: null,
     captionPreview: '',
     hashtags: [],
     previewImages: [],
@@ -142,14 +141,13 @@ export async function runAutomationSlot({
         `DRY RUN — skipped Zernio publish for Topic #${topic.index} (${report.mediaKind})`
       );
     } else {
-      const { fbAccountId, liAccountId, igAccountId } = await resolveConnectedTargets({
+      const { fbAccountId, liAccountId } = await resolveConnectedTargets({
         forceRefresh: true,
       });
 
       const activeNames = [
         fbAccountId ? 'Facebook' : null,
         liAccountId ? 'LinkedIn' : null,
-        igAccountId ? 'Instagram' : null,
       ].filter(Boolean);
 
       await appendLog(
@@ -173,12 +171,10 @@ export async function runAutomationSlot({
         mediaItems,
         fbAccountId,
         liAccountId,
-        igAccountId,
       });
 
       report.facebookUrl = zernioRes.facebookUrl;
       report.linkedinUrl = zernioRes.linkedinUrl;
-      report.instagramUrl = zernioRes.instagramUrl;
       report.zernioPostId = zernioRes.zernioPostId;
       report.status =
         zernioRes.status === 'failed' ? 'error' : 'published';
@@ -190,7 +186,6 @@ export async function runAutomationSlot({
         zernioPostId: zernioRes.zernioPostId,
         facebookUrl: zernioRes.facebookUrl,
         linkedinUrl: zernioRes.linkedinUrl,
-        instagramUrl: zernioRes.instagramUrl,
       });
     }
 

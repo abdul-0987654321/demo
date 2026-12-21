@@ -35,7 +35,9 @@ services:
         sync: false
       - key: ZERNIO_FB_ACCOUNT_ID
         sync: false
-      - key: ZERNIO_IG_ACCOUNT_ID
+      - key: GOOGLE_SCRIPT_URL
+        sync: false
+      - key: GOOGLE_SCRIPT_SECRET
         sync: false
       - key: RESEND_API_KEY
         sync: false

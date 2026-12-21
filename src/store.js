@@ -12,6 +12,8 @@ const DEFAULT_STATE = {
 };
 
 let writeChain = Promise.resolve();
+let sheetWriteChain = Promise.resolve();
+let hydrated = false;
 
 export function getDataDir() {
   return process.env.DATA_DIR?.trim()
@@ -21,6 +23,12 @@ export function getDataDir() {
 
 function getFilePath(filename) {
   return path.join(getDataDir(), filename);
+}
+
+function getSheetConfig() {
+  const url = process.env.GOOGLE_SCRIPT_URL?.trim() || null;
+  const secret = process.env.GOOGLE_SCRIPT_SECRET?.trim() || '';
+  return { url, secret };
 }
 
 async function ensureDir() {
@@ -55,6 +63,79 @@ function atomicWriteJson(filename, data) {
   return op;
 }
 
+async function postToSheet(action, payload) {
+  const { url, secret } = getSheetConfig();
+  if (!url) return null;
+
+  const op = sheetWriteChain.then(async () => {
+    const res = await fetch(url, {
+      method: 'POST',
+      redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ secret, action, ...payload }),
+      signal: AbortSignal.timeout(15_000),
+    });
+    const text = await res.text();
+    const data = JSON.parse(text);
+    if (!data?.ok) {
+      throw new Error(data?.error || `Google Sheet ${action} failed`);
+    }
+    return data;
+  });
+
+  sheetWriteChain = op.catch(() => {});
+  return op;
+}
+
+export function isSheetConnected() {
+  return Boolean(getSheetConfig().url);
+}
+
+/**
+ * Pulls persisted state, history, and logs from Google Sheets on server startup.
+ */
+export async function hydrateFromSheet() {
+  if (hydrated) return { hydrated: false, reason: 'already hydrated' };
+  hydrated = true;
+
+  const { url, secret } = getSheetConfig();
+  if (!url) return { hydrated: false, reason: 'GOOGLE_SCRIPT_URL not set' };
+
+  try {
+    const sep = url.includes('?') ? '&' : '?';
+    const fetchUrl = secret
+      ? `${url}${sep}secret=${encodeURIComponent(secret)}`
+      : url;
+    const res = await fetch(fetchUrl, {
+      method: 'GET',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(15_000),
+    });
+    const data = await res.json();
+    if (!data?.ok) {
+      throw new Error(data?.error || 'Sheet hydration returned non-ok');
+    }
+
+    if (data.state && typeof data.state === 'object') {
+      await atomicWriteJson('state.json', { ...DEFAULT_STATE, ...data.state });
+    }
+    if (Array.isArray(data.history) && data.history.length > 0) {
+      await atomicWriteJson('history.json', data.history.slice(0, 200));
+    }
+    if (Array.isArray(data.logs) && data.logs.length > 0) {
+      await atomicWriteJson('logs.json', data.logs.slice(0, 250));
+    }
+    return {
+      hydrated: true,
+      historyCount: data.history?.length || 0,
+      logsCount: data.logs?.length || 0,
+    };
+  } catch (err) {
+    console.error('[SHEET HYDRATE ERROR]', err.message);
+    return { hydrated: false, error: err.message };
+  }
+}
+
 export async function getState() {
   const state = await readJson('state.json', DEFAULT_STATE);
   return { ...DEFAULT_STATE, ...state };
@@ -64,6 +145,11 @@ export async function saveState(updater) {
   const current = await getState();
   const next = typeof updater === 'function' ? updater(current) : { ...current, ...updater };
   await atomicWriteJson('state.json', next);
+  try {
+    await postToSheet('saveState', { state: next });
+  } catch (err) {
+    console.error('[SHEET saveState ERROR]', err.message);
+  }
   return next;
 }
 
@@ -78,6 +164,11 @@ export async function appendHistory(entry) {
   list.unshift(entry);
   const trimmed = list.slice(0, 200);
   await atomicWriteJson('history.json', trimmed);
+  try {
+    await postToSheet('appendHistory', { entry });
+  } catch (err) {
+    console.error('[SHEET appendHistory ERROR]', err.message);
+  }
   return entry;
 }
 
@@ -103,5 +194,8 @@ export async function appendLog(level, message, meta = null) {
   const list = await getLogs(0);
   list.unshift(entry);
   await atomicWriteJson('logs.json', list.slice(0, 250));
+
+  // Sync logs to Google Sheet asynchronously so API responses stay fast
+  postToSheet('appendLog', { entry }).catch(() => {});
   return entry;
 }

@@ -1,6 +1,6 @@
 # Abdul Dev — Automated Social Media Posting & Dashboard
 
-Standalone Node.js (ESM) + Express app that runs 100% automatically on a daily UTC schedule (2 posts/day), generating 5-slide `1080x1350` PNG carousels (or posting pre-split MP4 demo clips), publishing to Facebook Page & Instagram via **Zernio**, and sending daily HTML reports via **Resend**.
+Standalone Node.js (ESM) + Express app that runs 100% automatically on a daily UTC schedule (2 posts/day), generating 5-slide `1080x1350` PNG carousels (or posting pre-split MP4 demo clips), publishing to Facebook Page & LinkedIn via **Zernio**, and sending daily HTML reports via **Resend**.
 
 ## Features
 
@@ -8,7 +8,7 @@ Standalone Node.js (ESM) + Express app that runs 100% automatically on a daily U
 - **28-Topic Continuous Rotation**: Tracks `nextTopicIndex` and `cycleNumber` in `data/state.json` and rotates continuously without repeating angles.
 - **Pure Node.js Slide Renderer**: Generates crisp `1080x1350` PNGs using `sharp` + SVG templates (`#04342C` / `#E1F5EE` / `#9FE1CB`) with zero headless browser overhead.
 - **Clip Days + Safe Fallback**: Topics `5`, `12`, `19`, `26` publish `clips/clip-1.mp4` .. `clip-4.mp4` (or automatically fall back to a 5-slide carousel if a clip file is missing).
-- **Facebook-First + Instagram Ready**: Publishes to Facebook Page when `ZERNIO_FB_ACCOUNT_ID` is set, and automatically includes Instagram once `ZERNIO_IG_ACCOUNT_ID` is added.
+- **Facebook & LinkedIn Auto-Detect**: Automatically detects your connected Facebook Page and LinkedIn account using `ZERNIO_API_KEY`.
 - **Public Comment Auto-Reply (`npm run setup-comments`)**: Sets up keyword-triggered public `commentReply` automations in Zernio (no private DMs).
 - **Resend Daily Email Reports**: Sends HTML run summaries (status, live post links, errors, next UTC/PKT schedule) to `NOTIFICATION_EMAIL`.
 - **Keep-Alive**: Built-in `/health` self-ping every 4.5 minutes + `.github/workflows/keepalive.yml` every 10 minutes.
@@ -51,6 +51,6 @@ Standalone Node.js (ESM) + Express app that runs 100% automatically on a daily U
 
 1. Connect this GitHub repository to **Render** as a **Web Service** (or use `render.yaml` Blueprint).
 2. Build Command: `npm install` · Start Command: `npm start` · Health Check Path: `/health`.
-3. Add environment variables in Render Dashboard (`APP_BASE_URL`, `OPENAI_API_KEY`, `ZERNIO_API_KEY`, `ZERNIO_PROFILE_ID`, `ZERNIO_FB_ACCOUNT_ID`, `ZERNIO_IG_ACCOUNT_ID`, `RESEND_API_KEY`, `ADMIN_TOKEN`).
+3. Add environment variables in Render Dashboard (`APP_BASE_URL`, `OPENAI_API_KEY`, `ZERNIO_API_KEY`, `RESEND_API_KEY`, `ADMIN_TOKEN`).
 4. Keep `DRY_RUN=true` for initial verification, then set `DRY_RUN=false` to go live.
 5. In GitHub repo **Settings → Secrets and variables → Actions**, add `RENDER_HEALTH_URL` (e.g. `https://your-app.onrender.com/health`) to enable `.github/workflows/keepalive.yml`.

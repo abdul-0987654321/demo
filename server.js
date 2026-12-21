@@ -3,7 +3,14 @@ import express from 'express';
 import cron from 'node-cron';
 import path from 'node:path';
 import { getTopicByIndex } from './src/topics.js';
-import { appendLog, getHistory, getLogs, getState } from './src/store.js';
+import {
+  appendLog,
+  getHistory,
+  getLogs,
+  getState,
+  hydrateFromSheet,
+  isSheetConnected,
+} from './src/store.js';
 import { resolveConnectedTargets } from './src/zernio.js';
 import {
   getNextScheduledRuns,
@@ -29,7 +36,6 @@ async function getPlatformStatus() {
   return {
     facebook: Boolean(resolved.fbAccountId),
     linkedin: Boolean(resolved.liAccountId),
-    instagram: Boolean(resolved.igAccountId),
   };
 }
 
@@ -56,6 +62,7 @@ app.get('/health', async (_req, res) => {
     ok: true,
     uptime: Math.round(process.uptime()),
     dryRun: isDryRun(),
+    sheetConnected: isSheetConnected(),
     nextTopicIndex: state.nextTopicIndex,
     cycleNumber: state.cycleNumber,
     platforms,
@@ -76,6 +83,7 @@ app.get('/api/dashboard', async (_req, res) => {
     ok: true,
     uptime: Math.round(process.uptime()),
     dryRun: isDryRun(),
+    sheetConnected: isSheetConnected(),
     running: isRunLocked(),
     adminTokenRequired: Boolean(process.env.ADMIN_TOKEN?.trim()),
     platforms,
@@ -159,14 +167,18 @@ function startSelfKeepAlive() {
   }, intervalMs).unref();
 }
 
-export function startServer() {
+export async function startServer() {
+  const sheetRes = await hydrateFromSheet();
   startCronJobs();
   startSelfKeepAlive();
 
   return app.listen(PORT, () => {
+    const dbNote = isSheetConnected()
+      ? `Sheet DB synced (${sheetRes.historyCount || 0} history rows)`
+      : 'Local JSON storage';
     appendLog(
       'info',
-      `Abdul Dev automation server listening on port ${PORT} (DRY_RUN=${isDryRun()})`
+      `Abdul Dev automation server listening on port ${PORT} (DRY_RUN=${isDryRun()}, ${dbNote})`
     ).catch(() => {});
   });
 }
