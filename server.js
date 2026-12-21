@@ -10,6 +10,7 @@ import {
   getState,
   hydrateFromSheet,
   isSheetConnected,
+  saveState,
 } from './src/store.js';
 import { resolveConnectedTargets } from './src/zernio.js';
 import {
@@ -62,6 +63,7 @@ app.get('/health', async (_req, res) => {
     ok: true,
     uptime: Math.round(process.uptime()),
     dryRun: isDryRun(),
+    autoPostingEnabled: state.autoPostingEnabled !== false,
     sheetConnected: isSheetConnected(),
     nextTopicIndex: state.nextTopicIndex,
     cycleNumber: state.cycleNumber,
@@ -83,9 +85,9 @@ app.get('/api/dashboard', async (_req, res) => {
     ok: true,
     uptime: Math.round(process.uptime()),
     dryRun: isDryRun(),
+    autoPostingEnabled: state.autoPostingEnabled !== false,
     sheetConnected: isSheetConnected(),
     running: isRunLocked(),
-    adminTokenRequired: Boolean(process.env.ADMIN_TOKEN?.trim()),
     platforms,
     state,
     nextTopic,
@@ -95,7 +97,35 @@ app.get('/api/dashboard', async (_req, res) => {
   });
 });
 
-app.post('/api/run/preview', requireAdminToken, async (req, res) => {
+app.post('/api/automation/toggle', async (req, res) => {
+  const current = await getState();
+  const nextEnabled =
+    typeof req.body?.enabled === 'boolean'
+      ? req.body.enabled
+      : current.autoPostingEnabled === false;
+
+  const updated = await saveState({ autoPostingEnabled: nextEnabled });
+  await appendLog(
+    'info',
+    `Auto-Posting ${nextEnabled ? 'STARTED' : 'STOPPED'} from dashboard.`
+  );
+  res.json({ ok: true, autoPostingEnabled: updated.autoPostingEnabled });
+});
+
+app.post('/api/run/live-test', async (_req, res) => {
+  try {
+    const report = await runAutomationSlot({
+      slotLabel: 'Live Test Post',
+      dryRunOverride: false,
+      advanceState: true,
+    });
+    res.json({ ok: true, report });
+  } catch (err) {
+    res.status(409).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/run/preview', async (req, res) => {
   try {
     const useMock =
       req.query?.mock === '1' ||
@@ -138,7 +168,7 @@ function startCronJobs() {
     cron.schedule(
       expr,
       () => {
-        runAutomationSlot({ slotLabel, advanceState: true }).catch((err) => {
+        runAutomationSlot({ slotLabel, advanceState: true, isScheduled: true }).catch((err) => {
           appendLog('error', `${slotLabel} failed: ${err.message}`).catch(() => {});
         });
       },

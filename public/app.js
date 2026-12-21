@@ -4,10 +4,8 @@ const els = {
   nextTopicTitle: document.getElementById('next-topic-title'),
   nextTopicMeta: document.getElementById('next-topic-meta'),
   nextRunsList: document.getElementById('next-runs-list'),
-  adminTokenWrap: document.getElementById('admin-token-wrap'),
-  adminTokenInput: document.getElementById('admin-token-input'),
-  previewBtn: document.getElementById('preview-btn'),
-  runNowBtn: document.getElementById('run-now-btn'),
+  toggleAutoBtn: document.getElementById('toggle-auto-btn'),
+  liveTestBtn: document.getElementById('live-test-btn'),
   statsLine: document.getElementById('stats-line'),
   refreshBtn: document.getElementById('refresh-btn'),
   historyTbody: document.getElementById('history-tbody'),
@@ -21,6 +19,7 @@ const els = {
 };
 
 let currentHistory = [];
+let autoPostingEnabled = true;
 
 function escapeHtml(val) {
   return String(val ?? '')
@@ -46,6 +45,12 @@ function formatUptime(sec) {
 
 function renderDashboard(data) {
   const pills = [];
+  autoPostingEnabled = data.autoPostingEnabled !== false;
+  pills.push(
+    `<span class="pill ${autoPostingEnabled ? 'pill-live' : 'pill-dry'}">${
+      autoPostingEnabled ? 'AUTO: RUNNING' : 'AUTO: STOPPED'
+    }</span>`
+  );
   pills.push(
     `<span class="pill ${data.dryRun ? 'pill-dry' : 'pill-live'}">${
       data.dryRun ? 'DRY RUN' : 'LIVE'
@@ -83,7 +88,14 @@ function renderDashboard(data) {
     )
     .join('');
 
-  els.adminTokenWrap.classList.toggle('hidden', !data.adminTokenRequired);
+  if (autoPostingEnabled) {
+    els.toggleAutoBtn.textContent = 'Stop Auto-Posting';
+    els.toggleAutoBtn.className = 'btn btn-danger';
+  } else {
+    els.toggleAutoBtn.textContent = 'Start Auto-Posting';
+    els.toggleAutoBtn.className = 'btn btn-primary';
+  }
+
   els.statsLine.textContent = `Total runs: ${data.state?.totalRuns || 0} · Published: ${
     data.state?.totalPublished || 0
   }`;
@@ -96,7 +108,7 @@ function renderDashboard(data) {
 function renderHistory(items) {
   if (!items.length) {
     els.historyTbody.innerHTML =
-      '<tr><td colspan="5" class="empty-cell">No runs yet. Click "Preview Next Post (Dry Run)" to test.</td></tr>';
+      '<tr><td colspan="5" class="empty-cell">No runs yet. Click "Test Live Post Now" to verify live posting.</td></tr>';
     return;
   }
 
@@ -195,46 +207,57 @@ async function loadDashboard() {
   renderDashboard(data);
 }
 
-async function triggerEndpoint(endpoint, btn, busyText, idleText) {
-  btn.disabled = true;
-  btn.textContent = busyText;
+async function toggleAutoPosting() {
+  els.toggleAutoBtn.disabled = true;
   try {
-    const token = els.adminTokenInput.value.trim();
-    const res = await fetch(endpoint, {
+    const res = await fetch('/api/automation/toggle', {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { 'x-admin-token': token } : {}),
-      },
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !autoPostingEnabled }),
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
     showToast(
-      `Done: Topic #${data.report?.topicIndex} (${data.report?.status})${
-        data.usedMock ? ' [Mock]' : ''
-      }`
+      data.autoPostingEnabled
+        ? 'Auto-Posting STARTED. Daily scheduled slots will publish automatically.'
+        : 'Auto-Posting STOPPED. Scheduled slots are paused.'
     );
     await loadDashboard();
   } catch (err) {
     showToast(err.message, true);
   } finally {
-    btn.disabled = false;
-    btn.textContent = idleText;
+    els.toggleAutoBtn.disabled = false;
   }
 }
 
-els.previewBtn.addEventListener('click', () =>
-  triggerEndpoint(
-    '/api/run/preview',
-    els.previewBtn,
-    'Generating Preview...',
-    'Preview Next Post (Dry Run)'
-  )
-);
+async function runLiveTestPost() {
+  els.liveTestBtn.disabled = true;
+  els.liveTestBtn.textContent = 'Publishing Live Test...';
+  try {
+    const res = await fetch('/api/run/live-test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    if (data.report?.status === 'error') {
+      showToast(`Live Test Error: ${data.report.error}`, true);
+    } else {
+      showToast(
+        `Live Test Published: Topic #${data.report?.topicIndex} — check links & email!`
+      );
+    }
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    els.liveTestBtn.disabled = false;
+    els.liveTestBtn.textContent = 'Test Live Post Now';
+  }
+}
 
-els.runNowBtn.addEventListener('click', () =>
-  triggerEndpoint('/api/run/now', els.runNowBtn, 'Running Post...', 'Run Next Post Now')
-);
+els.toggleAutoBtn.addEventListener('click', toggleAutoPosting);
+els.liveTestBtn.addEventListener('click', runLiveTestPost);
 
 els.refreshBtn.addEventListener('click', () => loadDashboard().catch((e) => showToast(e.message, true)));
 els.modalCloseBg.addEventListener('click', closeModal);

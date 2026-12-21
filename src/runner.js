@@ -52,7 +52,24 @@ export async function runAutomationSlot({
   dryRunOverride = null,
   mockOpenAI = false,
   advanceState = true,
+  isScheduled = false,
 } = {}) {
+  const preState = await getState();
+  if (isScheduled && preState.autoPostingEnabled === false) {
+    await appendLog(
+      'info',
+      `Skipped ${slotLabel} — Auto-Posting is currently STOPPED on dashboard.`
+    );
+    return {
+      skipped: true,
+      reason: 'auto_posting_stopped',
+      status: 'skipped',
+      slotLabel,
+      topicIndex: preState.nextTopicIndex,
+      cycleNumber: preState.cycleNumber,
+    };
+  }
+
   if (isRunning) {
     throw new Error('Another automation run is already in progress. Skipping overlap.');
   }

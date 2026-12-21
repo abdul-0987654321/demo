@@ -47,23 +47,16 @@
         </article>
 
         <article class="card">
-          <div class="card-label">CONTROLS (ZERO-APPROVAL MODE)</div>
-          <div id="admin-token-wrap" class="token-wrap hidden">
-            <input
-              id="admin-token-input"
-              type="password"
-              placeholder="Enter ADMIN_TOKEN to trigger runs"
-              autocomplete="off"
-            />
-          </div>
+          <div class="card-label">AUTO-POSTING &amp; LIVE TEST</div>
           <div class="btn-group">
-            <button id="preview-btn" type="button" class="btn btn-secondary">
-              Preview Next Post (Dry Run)
+            <button id="toggle-auto-btn" type="button" class="btn btn-primary">
+              Stop Auto-Posting
             </button>
-            <button id="run-now-btn" type="button" class="btn btn-primary">
-              Run Next Post Now
+            <button id="live-test-btn" type="button" class="btn btn-secondary">
+              Test Live Post Now
             </button>
           </div>
+          <p class="muted small-note">Start/Stop daily scheduled runs or send 1 live test post to check everything.</p>
           <p id="stats-line" class="muted small-note">Total runs: 0 &middot; Published: 0</p>
         </article>
       </section>

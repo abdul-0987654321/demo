@@ -2,6 +2,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 
 const DEFAULT_STATE = {
+  autoPostingEnabled: true,
   nextTopicIndex: 1,
   cycleNumber: 1,
   lastRunAt: null,

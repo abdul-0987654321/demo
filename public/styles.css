@@ -209,6 +209,16 @@ body {
   background: var(--dark-soft);
 }
 
+.btn-danger {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  border-color: #fecaca;
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: #fecaca;
+}
+
 .btn-secondary {
   background: var(--light);
   color: var(--dark);
