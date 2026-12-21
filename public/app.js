@@ -3,6 +3,7 @@ const els = {
   toastBox: document.getElementById('toast-box'),
   nextTopicTitle: document.getElementById('next-topic-title'),
   nextTopicMeta: document.getElementById('next-topic-meta'),
+  monthThemeBadge: document.getElementById('month-theme-badge'),
   nextRunsList: document.getElementById('next-runs-list'),
   toggleAutoBtn: document.getElementById('toggle-auto-btn'),
   liveTestBtn: document.getElementById('live-test-btn'),
@@ -74,10 +75,18 @@ function renderDashboard(data) {
   );
   els.statusPills.innerHTML = pills.join('');
 
+  const totalSlots = data.monthSummary?.daysInMonth || 28;
   els.nextTopicTitle.textContent = data.nextTopic?.title || '—';
   els.nextTopicMeta.textContent = `Cycle ${data.state?.cycleNumber || 1} · Topic #${
     data.state?.nextTopicIndex || 1
-  } / 28 (${data.nextTopic?.type || 'carousel'})`;
+  } / ${totalSlots} (${data.nextTopic?.type || 'carousel'}${
+    data.nextTopic?.showPricing ? ' · Pricing' : ''
+  })`;
+
+  if (data.monthSummary && els.monthThemeBadge) {
+    const ms = data.monthSummary;
+    els.monthThemeBadge.textContent = `${ms.activeMonth || ''} · ${ms.carouselsCount} carousels + ${ms.videosCount} videos = ${ms.daysInMonth} · ${ms.cycleTheme}`;
+  }
 
   els.nextRunsList.innerHTML = (data.nextRuns || [])
     .map(

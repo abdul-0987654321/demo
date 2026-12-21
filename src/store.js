@@ -3,8 +3,13 @@ import path from 'node:path';
 
 const DEFAULT_STATE = {
   autoPostingEnabled: true,
-  nextTopicIndex: 1,
+  activeMonth: null,
+  daysInMonth: 28,
   cycleNumber: 1,
+  cycleTheme: 'Core Small-Business Automation & Demos',
+  activeTopics: [],
+  previousTitles: [],
+  nextTopicIndex: 1,
   lastRunAt: null,
   lastSlot: null,
   totalRuns: 0,

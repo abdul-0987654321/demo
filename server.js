@@ -2,7 +2,6 @@ import 'dotenv/config';
 import express from 'express';
 import cron from 'node-cron';
 import path from 'node:path';
-import { getTopicByIndex } from './src/topics.js';
 import {
   appendLog,
   getHistory,
@@ -14,6 +13,8 @@ import {
 } from './src/store.js';
 import { resolveConnectedTargets } from './src/zernio.js';
 import {
+  ensureActiveMonthTopics,
+  getActiveTopicFromState,
   getNextScheduledRuns,
   isRunLocked,
   runAutomationSlot,
@@ -58,13 +59,19 @@ function requireAdminToken(req, res, next) {
 app.get('/favicon.ico', (_req, res) => res.status(204).end());
 
 app.get('/health', async (_req, res) => {
-  const [state, platforms] = await Promise.all([getState(), getPlatformStatus()]);
+  const [state, platforms] = await Promise.all([
+    ensureActiveMonthTopics({ mock: !process.env.OPENAI_API_KEY?.trim() }),
+    getPlatformStatus(),
+  ]);
   res.json({
     ok: true,
     uptime: Math.round(process.uptime()),
     dryRun: isDryRun(),
     autoPostingEnabled: state.autoPostingEnabled !== false,
     sheetConnected: isSheetConnected(),
+    activeMonth: state.activeMonth,
+    daysInMonth: state.daysInMonth,
+    cycleTheme: state.cycleTheme,
     nextTopicIndex: state.nextTopicIndex,
     cycleNumber: state.cycleNumber,
     platforms,
@@ -74,12 +81,15 @@ app.get('/health', async (_req, res) => {
 
 app.get('/api/dashboard', async (_req, res) => {
   const [state, history, logs, platforms] = await Promise.all([
-    getState(),
+    ensureActiveMonthTopics({ mock: !process.env.OPENAI_API_KEY?.trim() }),
     getHistory(30),
     getLogs(40),
     getPlatformStatus(),
   ]);
-  const nextTopic = getTopicByIndex(state.nextTopicIndex);
+  const nextTopic = getActiveTopicFromState(state);
+  const days = state.daysInMonth || state.activeTopics?.length || 28;
+  const videosCount = (state.activeTopics || []).filter((t) => t.type === 'clip').length || 3;
+  const carouselsCount = Math.max(0, days - videosCount);
 
   res.json({
     ok: true,
@@ -90,6 +100,14 @@ app.get('/api/dashboard', async (_req, res) => {
     running: isRunLocked(),
     platforms,
     state,
+    monthSummary: {
+      activeMonth: state.activeMonth,
+      daysInMonth: days,
+      carouselsCount,
+      videosCount,
+      cycleNumber: state.cycleNumber || 1,
+      cycleTheme: state.cycleTheme || '',
+    },
     nextTopic,
     nextRuns: getNextScheduledRuns(),
     history,
@@ -199,6 +217,7 @@ function startSelfKeepAlive() {
 
 export async function startServer() {
   const sheetRes = await hydrateFromSheet();
+  await ensureActiveMonthTopics({ mock: !process.env.OPENAI_API_KEY?.trim() });
   startCronJobs();
   startSelfKeepAlive();
 

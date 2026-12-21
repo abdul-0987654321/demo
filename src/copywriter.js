@@ -66,7 +66,7 @@ function normalizeHashtags(rawTags) {
   return unique.slice(0, 5);
 }
 
-function normalizeSlides(rawSlides, ctaKeyword) {
+function normalizeSlides(rawSlides, ctaKeyword, showPricing = false) {
   const expectedLabels = [
     'THE PROBLEM',
     'WHAT HAPPENS',
@@ -87,8 +87,9 @@ function normalizeSlides(rawSlides, ctaKeyword) {
     if (i === 4) {
       headline = exactNextHeadline;
       if (!body) {
-        body =
-          'WhatsApp bot $150, Ordering bot $300, Website $150, $20/mo per platform. See abduldev.tech';
+        body = showPricing
+          ? 'WhatsApp bot $150, Ordering bot $300, Website $150, $20/mo per platform. See abduldev.tech'
+          : 'See real screen-recorded demos and request yours at abduldev.tech';
       }
     }
 
@@ -105,6 +106,7 @@ function normalizeSlides(rawSlides, ctaKeyword) {
 
 export function buildMockContent(topic, cycleNumber = 1) {
   const isPost = topic.ctaKeyword === 'POST';
+  const showPricing = topic.type !== 'clip' && Boolean(topic.showPricing);
   const keyword = isPost ? 'POST' : 'BOT';
   const slides = [
     {
@@ -132,14 +134,20 @@ export function buildMockContent(topic, cycleNumber = 1) {
         ? 'Automated daily posting on autopilot'
         : '24/7 WhatsApp replies + clean order capture',
       body: isPost
-        ? 'Schedule and publish consistent brand posts every day at $20/month per platform with zero manual designing.'
-        : 'An automated bot answers common questions instantly, captures details, and saves every lead cleanly. Setup from $150.',
+        ? showPricing
+          ? 'Schedule and publish consistent brand posts every day at $20/month per platform with zero manual designing.'
+          : 'Schedule and publish consistent brand posts every day on autopilot without manual designing.'
+        : showPricing
+        ? 'An automated bot answers common questions instantly, captures details, and saves every lead cleanly. Setup from $150.'
+        : 'An automated bot answers common questions instantly, captures details, and saves every lead cleanly.',
     },
     {
       slideNumber: 5,
       label: 'NEXT STEP',
       headline: `Message me ${keyword} for a demo`,
-      body: 'Open pricing: WhatsApp bot $150, Ordering bot $300, Website $150, $20/mo per platform. Visit abduldev.tech',
+      body: showPricing
+        ? 'Open pricing: WhatsApp bot $150, Ordering bot $300, Website $150, $20/mo per platform. Visit abduldev.tech'
+        : 'See real screen-recorded demos and request yours at abduldev.tech',
     },
   ];
 
@@ -155,7 +163,9 @@ export function buildMockContent(topic, cycleNumber = 1) {
           `${topic.title} — here is how small businesses fix it without hiring extra staff.`,
           '',
           'Built with 6 years of practical automation experience and real screen-recorded demos.',
-          `Comment ${keyword} below or check https://abduldev.tech for open pricing and live demos.`,
+          showPricing
+            ? `Comment ${keyword} below or check https://abduldev.tech for open pricing and live demos.`
+            : `Comment ${keyword} below or visit https://abduldev.tech to see live demos.`,
         ].join('\n');
 
   const hashtags = isPost
@@ -197,17 +207,24 @@ export async function generatePostCopy({
           .join(' | ')}`
       : 'This is the first time using this topic.';
 
+  const showPricing = topic.type !== 'clip' && Boolean(topic.showPricing);
+  const pricingRule = showPricing
+    ? 'PRICING ALLOWED FOR THIS POST: Include open USD pricing cleanly in Slide 4/5 and caption (WhatsApp chatbot $150, Ordering bot $300, Website $150, $20/month per platform).'
+    : 'NO DOLLAR PRICES FOR THIS POST: Do NOT mention any dollar prices ($150, $300, $20/mo) in the slides or caption. Keep CTA focused on https://abduldev.tech or commenting ' +
+      topic.ctaKeyword +
+      '.';
+
   const userPrompt = [
     `Topic #${topic.index} (${topic.type.toUpperCase()}): ${topic.title}`,
     `Angle guidance: ${topic.angleHint}`,
     `Cycle number: ${cycleNumber}`,
     `CTA keyword to use: ${topic.ctaKeyword}`,
+    pricingRule,
     priorNote,
     '',
     topic.type === 'clip'
       ? [
           'This post accompanies a real screen-recording demo video clip.',
-          'IMPORTANT FOR DEMO CLIP CAPTION: Do NOT include any hardcoded dollar prices ($150, $300, $20/mo) in the caption.',
           `Write a crisp, human caption describing what viewers see in the demo video, and direct readers to https://abduldev.tech or commenting ${topic.ctaKeyword}.`,
           'Still include the 5-slide JSON array (used only as fallback if the MP4 clip is missing).',
         ].join(' ')
@@ -231,7 +248,7 @@ export async function generatePostCopy({
   }
 
   const parsed = JSON.parse(raw);
-  const slides = normalizeSlides(parsed.slides, topic.ctaKeyword);
+  const slides = normalizeSlides(parsed.slides, topic.ctaKeyword, showPricing);
   const hashtags = normalizeHashtags(parsed.hashtags);
   const caption = String(parsed.caption || '').trim();
 

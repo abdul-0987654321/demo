@@ -158,6 +158,17 @@ body {
   font-size: 12px;
 }
 
+.month-badge {
+  margin-top: 12px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--light);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--dark);
+}
+
 .schedule-list {
   margin: 0;
   padding-left: 18px;

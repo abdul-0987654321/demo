@@ -91,7 +91,7 @@ function buildGridSvg(isDark) {
   return lines.join('\n');
 }
 
-function buildSlideSvg(slide) {
+function buildSlideSvg(slide, showPricing = false) {
   const fontFamily = 'Arial, Liberation Sans, DejaVu Sans, sans-serif';
   // Slides 1, 3, 5 = Dark (#04342C); Slides 2, 4 = Light (#E1F5EE)
   const isDark = slide.slideNumber % 2 === 1;
@@ -150,11 +150,18 @@ function buildSlideSvg(slide) {
 
   const pricingCard =
     slide.slideNumber === 5
-      ? `<g>
+      ? showPricing
+        ? `<g>
           <rect x="${MARGIN_X}" y="955" width="${CONTENT_WIDTH}" height="156" rx="18" fill="rgba(159, 225, 203, 0.12)" stroke="${COLORS.mint}" stroke-width="2" />
           <text x="${MARGIN_X + 34}" y="1008" font-family="${fontFamily}" font-size="22" font-weight="700" letter-spacing="2" fill="${COLORS.mint}">OPEN PRICING (USD)</text>
           <text x="${MARGIN_X + 34}" y="1052" font-family="${fontFamily}" font-size="27" font-weight="600" fill="${COLORS.light}">WhatsApp Bot $150  ·  Ordering Bot $300  ·  Website $150</text>
           <text x="${MARGIN_X + 34}" y="1088" font-family="${fontFamily}" font-size="25" font-weight="400" fill="${COLORS.mint}">Monthly automation &amp; support: $20/month per platform</text>
+        </g>`
+        : `<g>
+          <rect x="${MARGIN_X}" y="955" width="${CONTENT_WIDTH}" height="148" rx="18" fill="rgba(159, 225, 203, 0.12)" stroke="${COLORS.mint}" stroke-width="2" />
+          <text x="${MARGIN_X + 34}" y="1008" font-family="${fontFamily}" font-size="22" font-weight="700" letter-spacing="2" fill="${COLORS.mint}">LIVE DEMOS &amp; SETUP</text>
+          <text x="${MARGIN_X + 34}" y="1054" font-family="${fontFamily}" font-size="27" font-weight="600" fill="${COLORS.light}">6 years experience · Real screen-recorded demos</text>
+          <text x="${MARGIN_X + 34}" y="1090" font-family="${fontFamily}" font-size="25" font-weight="400" fill="${COLORS.mint}">Fast replies · Built for global small businesses</text>
         </g>`
       : '';
 
@@ -200,12 +207,12 @@ function buildSlideSvg(slide) {
 </svg>`;
 }
 
-export async function renderCarouselSlides({ slides, outputDir }) {
+export async function renderCarouselSlides({ slides, outputDir, showPricing = false }) {
   await fs.mkdir(outputDir, { recursive: true });
   const renderedFiles = [];
 
   for (const slide of slides) {
-    const svg = buildSlideSvg(slide);
+    const svg = buildSlideSvg(slide, showPricing);
     const pngBuffer = await sharp(Buffer.from(svg))
       .resize(WIDTH, HEIGHT)
       .png({ compressionLevel: 9 })

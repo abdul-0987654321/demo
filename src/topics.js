@@ -40,6 +40,7 @@ export const TOPICS = [
     type: 'carousel',
     title: 'How much does a bot cost?',
     ctaKeyword: 'BOT',
+    showPricing: true,
     angleHint: 'Transparent open pricing: WhatsApp bot $150 setup, Ordering bot $300, $20/mo per platform.',
   },
   {
@@ -47,6 +48,7 @@ export const TOPICS = [
     type: 'carousel',
     title: 'WhatsApp chatbot from $150',
     ctaKeyword: 'BOT',
+    showPricing: true,
     angleHint: 'Fast 24/7 customer replies and lead capture starting at $150 one-time setup.',
   },
   {
@@ -97,6 +99,7 @@ export const TOPICS = [
     type: 'carousel',
     title: 'Ordering bot from $300',
     ctaKeyword: 'BOT',
+    showPricing: true,
     angleHint: 'Structured item selection, delivery details, and order confirmation from $300 setup.',
   },
   {
@@ -147,6 +150,7 @@ export const TOPICS = [
     type: 'carousel',
     title: 'Website from $150',
     ctaKeyword: 'BOT',
+    showPricing: true,
     angleHint: 'Clean fast business website with clear pricing and direct WhatsApp booking from $150.',
   },
   {

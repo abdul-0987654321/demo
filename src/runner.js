@@ -1,6 +1,12 @@
 import { existsSync } from 'node:fs';
 import path from 'node:path';
-import { getTopicByIndex, TOPICS } from './topics.js';
+import { getTopicByIndex } from './topics.js';
+import {
+  generateMonthPlan,
+  getCurrentUtcYearMonth,
+  getDaysInMonth,
+  getNextYearMonth,
+} from './topicGenerator.js';
 import { generatePostCopy } from './copywriter.js';
 import { renderCarouselSlides } from './renderer.js';
 import {
@@ -47,6 +53,61 @@ export function isRunLocked() {
   return isRunning;
 }
 
+export function getActiveTopicFromState(state) {
+  const list = Array.isArray(state?.activeTopics) && state.activeTopics.length > 0
+    ? state.activeTopics
+    : null;
+  if (!list) return getTopicByIndex(state?.nextTopicIndex || 1);
+  const idx = Math.max(0, Math.min(list.length - 1, (state?.nextTopicIndex || 1) - 1));
+  return list[idx];
+}
+
+export async function ensureActiveMonthTopics({ mock = false } = {}) {
+  const state = await getState();
+  const targetMonth = state.activeMonth || getCurrentUtcYearMonth();
+  const expectedDays = getDaysInMonth(targetMonth);
+
+  if (
+    Array.isArray(state.activeTopics) &&
+    state.activeTopics.length === expectedDays &&
+    state.activeMonth === targetMonth &&
+    state.daysInMonth === expectedDays
+  ) {
+    return state;
+  }
+
+  const plan = await generateMonthPlan({
+    yearMonth: targetMonth,
+    cycleNumber: state.cycleNumber || 1,
+    previousTitles: state.previousTitles || [],
+    mock,
+    onWarn: (msg) => appendLog('warn', msg).catch(() => {}),
+  });
+
+  const safeIndex = Math.max(
+    1,
+    Math.min(plan.daysInMonth, state.nextTopicIndex || 1)
+  );
+
+  const updated = await saveState({
+    activeMonth: plan.activeMonth,
+    daysInMonth: plan.daysInMonth,
+    cycleNumber: plan.cycleNumber,
+    cycleTheme: plan.cycleTheme,
+    activeTopics: plan.topics,
+    nextTopicIndex: safeIndex,
+  });
+
+  await appendLog(
+    'info',
+    `Initialized ${plan.activeMonth} (${plan.daysInMonth - 3} carousels + 3 videos = ${
+      plan.daysInMonth
+    }) · Cycle ${plan.cycleNumber}: ${plan.cycleTheme}`
+  );
+
+  return updated;
+}
+
 export async function runAutomationSlot({
   slotLabel = 'Manual',
   dryRunOverride = null,
@@ -81,8 +142,8 @@ export async function runAutomationSlot({
       ? Boolean(dryRunOverride)
       : String(process.env.DRY_RUN ?? 'true').toLowerCase() !== 'false';
 
-  const state = await getState();
-  const topic = getTopicByIndex(state.nextTopicIndex);
+  const state = await ensureActiveMonthTopics({ mock: mockOpenAI });
+  const topic = getActiveTopicFromState(state);
   const cycleNumber = state.cycleNumber;
   const runId = `cycle-${cycleNumber}-topic-${topic.index}-${Date.now()}`;
 
@@ -145,6 +206,7 @@ export async function runAutomationSlot({
       renderedSlides = await renderCarouselSlides({
         slides: copy.slides,
         outputDir,
+        showPricing: Boolean(topic.showPricing),
       });
       report.previewImages = renderedSlides.map(
         (s) => `/media/${runId}/${s.filename}`
@@ -207,16 +269,38 @@ export async function runAutomationSlot({
     }
 
     if (advanceState) {
-      const isLastTopic = topic.index >= TOPICS.length;
-      const nextIndex = isLastTopic ? 1 : topic.index + 1;
-      const nextCycle = isLastTopic ? cycleNumber + 1 : cycleNumber;
+      const totalSlots = state.activeTopics?.length || state.daysInMonth || 28;
+      const isLastTopic = topic.index >= totalSlots;
 
-      await saveState((cur) => {
-        const prevList = cur.usedAngles?.[String(topic.index)] || [];
-        return {
-          ...cur,
-          nextTopicIndex: nextIndex,
+      if (isLastTopic) {
+        const nextCycle = cycleNumber + 1;
+        const candidateMonth = getNextYearMonth(state.activeMonth || getCurrentUtcYearMonth());
+        const currentUtcMonth = getCurrentUtcYearMonth();
+        const nextMonth = candidateMonth >= currentUtcMonth ? candidateMonth : currentUtcMonth;
+
+        const mergedTitles = [
+          ...(state.previousTitles || []),
+          ...(state.activeTopics || []).map((t) => t.title),
+        ];
+        const uniqueTitles = [...new Set(mergedTitles)].slice(-120);
+
+        const nextPlan = await generateMonthPlan({
+          yearMonth: nextMonth,
           cycleNumber: nextCycle,
+          previousTitles: uniqueTitles,
+          mock: mockOpenAI,
+          onWarn: (msg) => appendLog('warn', msg).catch(() => {}),
+        });
+
+        await saveState((cur) => ({
+          ...cur,
+          activeMonth: nextPlan.activeMonth,
+          daysInMonth: nextPlan.daysInMonth,
+          cycleNumber: nextPlan.cycleNumber,
+          cycleTheme: nextPlan.cycleTheme,
+          activeTopics: nextPlan.topics,
+          previousTitles: uniqueTitles,
+          nextTopicIndex: 1,
           lastRunAt: runAtUtc,
           lastSlot: slotLabel,
           totalRuns: (cur.totalRuns || 0) + 1,
@@ -224,12 +308,33 @@ export async function runAutomationSlot({
             dryRun || report.status === 'error'
               ? cur.totalPublished || 0
               : (cur.totalPublished || 0) + 1,
-          usedAngles: {
-            ...(cur.usedAngles || {}),
-            [String(topic.index)]: [...prevList.slice(-4), copy.angle],
-          },
-        };
-      });
+          usedAngles: {},
+        }));
+
+        await appendLog(
+          'info',
+          `Rolled over to ${nextPlan.activeMonth} (${nextPlan.daysInMonth - 3} carousels + 3 videos) · Cycle ${nextPlan.cycleNumber}: ${nextPlan.cycleTheme}`
+        );
+      } else {
+        await saveState((cur) => {
+          const prevList = cur.usedAngles?.[String(topic.index)] || [];
+          return {
+            ...cur,
+            nextTopicIndex: topic.index + 1,
+            lastRunAt: runAtUtc,
+            lastSlot: slotLabel,
+            totalRuns: (cur.totalRuns || 0) + 1,
+            totalPublished:
+              dryRun || report.status === 'error'
+                ? cur.totalPublished || 0
+                : (cur.totalPublished || 0) + 1,
+            usedAngles: {
+              ...(cur.usedAngles || {}),
+              [String(topic.index)]: [...prevList.slice(-4), copy.angle],
+            },
+          };
+        });
+      }
     }
 
     report.nextRuns = getNextScheduledRuns();
