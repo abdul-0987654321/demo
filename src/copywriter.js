@@ -143,12 +143,20 @@ export function buildMockContent(topic, cycleNumber = 1) {
     },
   ];
 
-  const caption = [
-    `${topic.title} — here is how small businesses fix it without hiring extra staff.`,
-    '',
-    'Built with 6 years of practical automation experience and real screen-recorded demos.',
-    `Comment ${keyword} below or check https://abduldev.tech for open pricing and live demos.`,
-  ].join('\n');
+  const caption =
+    topic.type === 'clip'
+      ? [
+          `${topic.title} — watch the real screen recording in action.`,
+          '',
+          'Built with 6 years of practical automation experience for busy small businesses.',
+          `Comment ${keyword} below or visit https://abduldev.tech to see live demos.`,
+        ].join('\n')
+      : [
+          `${topic.title} — here is how small businesses fix it without hiring extra staff.`,
+          '',
+          'Built with 6 years of practical automation experience and real screen-recorded demos.',
+          `Comment ${keyword} below or check https://abduldev.tech for open pricing and live demos.`,
+        ].join('\n');
 
   const hashtags = isPost
     ? ['#socialautomation', '#smallbusiness', '#ukbusiness', '#dubaibusiness', '#aiautomation']
@@ -197,7 +205,12 @@ export async function generatePostCopy({
     priorNote,
     '',
     topic.type === 'clip'
-      ? 'This post accompanies a real screen-recording demo clip. Still include the 5-slide JSON array (used as fallback if the clip is absent) AND write a punchy caption introducing the real screen recording.'
+      ? [
+          'This post accompanies a real screen-recording demo video clip.',
+          'IMPORTANT FOR DEMO CLIP CAPTION: Do NOT include any hardcoded dollar prices ($150, $300, $20/mo) in the caption.',
+          `Write a crisp, human caption describing what viewers see in the demo video, and direct readers to https://abduldev.tech or commenting ${topic.ctaKeyword}.`,
+          'Still include the 5-slide JSON array (used only as fallback if the MP4 clip is missing).',
+        ].join(' ')
       : 'Generate fresh, sharp, mobile-friendly 5-slide carousel copy plus caption and 5 hashtags.',
   ].join('\n');
 

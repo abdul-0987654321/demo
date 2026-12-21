@@ -30,10 +30,10 @@ export const TOPICS = [
   {
     index: 5,
     type: 'clip',
-    title: 'CLIP 1: Auto-reply + lead saved on dashboard (Part 1)',
+    title: 'Demo 1 — WhatsApp bot & admin dashboard',
     clipPath: 'clips/clip-1.mp4',
     ctaKeyword: 'BOT',
-    angleHint: 'Real screen recording showing instant WhatsApp reply and lead saved to dashboard.',
+    angleHint: 'Real screen recording showing automated WhatsApp replies and leads appearing on the admin dashboard.',
   },
   {
     index: 6,
@@ -80,10 +80,10 @@ export const TOPICS = [
   {
     index: 12,
     type: 'clip',
-    title: 'CLIP 2: Auto-reply + lead saved on dashboard (Part 2)',
+    title: 'Demo 2 — Social media posting automation',
     clipPath: 'clips/clip-2.mp4',
-    ctaKeyword: 'BOT',
-    angleHint: 'Second half of real screen recording showing live dashboard tracking & follow-up.',
+    ctaKeyword: 'POST',
+    angleHint: 'Real screen recording showing the social media posting automation studio creating and publishing content.',
   },
   {
     index: 13,
@@ -130,10 +130,10 @@ export const TOPICS = [
   {
     index: 19,
     type: 'clip',
-    title: 'CLIP 3: Instagram posting automation demo (Part 1)',
+    title: 'Demo 3 — WhatsApp restaurant ordering bot & live dashboard',
     clipPath: 'clips/clip-3.mp4',
-    ctaKeyword: 'POST',
-    angleHint: 'Real screen recording showing automatic social content creation & scheduling.',
+    ctaKeyword: 'BOT',
+    angleHint: 'Real screen recording of a restaurant WhatsApp ordering bot taking orders and updating the live dashboard.',
   },
   {
     index: 20,
@@ -180,10 +180,10 @@ export const TOPICS = [
   {
     index: 26,
     type: 'clip',
-    title: 'CLIP 4: Instagram posting automation demo (Part 2)',
+    title: 'Demo 3 highlight — Live Menu Manager & WhatsApp orders',
     clipPath: 'clips/clip-4.mp4',
-    ctaKeyword: 'POST',
-    angleHint: 'Second half of real screen recording showing multi-platform publishing.',
+    ctaKeyword: 'BOT',
+    angleHint: 'Real screen recording highlighting the live Menu Manager and incoming WhatsApp restaurant orders.',
   },
   {
     index: 27,

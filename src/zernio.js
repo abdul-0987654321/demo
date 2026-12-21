@@ -195,7 +195,7 @@ export async function publishPost({
 
   // Briefly poll if Zernio is still finalizing live platform URLs.
   if (result.zernioPostId && result.status === 'publishing') {
-    for (const delayMs of [3000, 5000]) {
+    for (const delayMs of [3000, 5000, 8000]) {
       await new Promise((r) => setTimeout(r, delayMs));
       try {
         const latest = await getPost(result.zernioPostId);
