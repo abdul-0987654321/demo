@@ -1,34 +1,24 @@
 import 'dotenv/config';
-import { createCommentAutomation, getAccounts } from './zernio.js';
+import { createCommentAutomation, resolveConnectedTargets } from './zernio.js';
 
 const TRIGGER_KEYWORDS = ['BOT', 'POST', 'yes', 'interested', 'need', 'price', 'demo'];
 
-async function resolveProfileId(accountId) {
-  if (process.env.ZERNIO_PROFILE_ID?.trim()) {
-    return process.env.ZERNIO_PROFILE_ID.trim();
-  }
-  const accounts = await getAccounts();
-  const match = accounts.find((a) => a.accountId === accountId) || accounts[0];
-  if (!match?.profileId) {
+async function main() {
+  const { fbAccountId, liAccountId, igAccountId, profileId } =
+    await resolveConnectedTargets({ forceRefresh: true });
+
+  if (!fbAccountId && !liAccountId && !igAccountId) {
     throw new Error(
-      'ZERNIO_PROFILE_ID is not set and could not be auto-detected from GET /v1/accounts.'
+      'No connected Facebook, LinkedIn, or Instagram accounts found. Check ZERNIO_API_KEY.'
     );
   }
-  return match.profileId;
-}
-
-async function main() {
-  const fbAccountId = process.env.ZERNIO_FB_ACCOUNT_ID?.trim();
-  const igAccountId = process.env.ZERNIO_IG_ACCOUNT_ID?.trim();
-
-  if (!fbAccountId && !igAccountId) {
+  if (!profileId) {
     throw new Error(
-      'Set at least ZERNIO_FB_ACCOUNT_ID (and/or ZERNIO_IG_ACCOUNT_ID) in .env first.'
+      'ZERNIO_PROFILE_ID could not be resolved from Zernio accounts.'
     );
   }
 
   if (fbAccountId) {
-    const profileId = await resolveProfileId(fbAccountId);
     const fbRes = await createCommentAutomation({
       profileId,
       accountId: fbAccountId,
@@ -38,11 +28,23 @@ async function main() {
     });
     console.log('Facebook public comment automation created:', JSON.stringify(fbRes));
   } else {
-    console.log('Skipping Facebook rule: ZERNIO_FB_ACCOUNT_ID is not set.');
+    console.log('Skipping Facebook rule: not connected.');
+  }
+
+  if (liAccountId) {
+    const liRes = await createCommentAutomation({
+      profileId,
+      accountId: liAccountId,
+      name: 'Abdul Dev LinkedIn Public Reply',
+      keywords: TRIGGER_KEYWORDS,
+      commentReply: 'Here you can check the demos and contact me: https://abduldev.tech',
+    });
+    console.log('LinkedIn public comment automation created:', JSON.stringify(liRes));
+  } else {
+    console.log('Skipping LinkedIn rule: not connected.');
   }
 
   if (igAccountId) {
-    const profileId = await resolveProfileId(igAccountId);
     const igRes = await createCommentAutomation({
       profileId,
       accountId: igAccountId,
@@ -53,7 +55,7 @@ async function main() {
     });
     console.log('Instagram public comment automation created:', JSON.stringify(igRes));
   } else {
-    console.log('Skipping Instagram rule: ZERNIO_IG_ACCOUNT_ID is not set (appeal pending).');
+    console.log('Skipping Instagram rule: not connected (appeal pending).');
   }
 }
 

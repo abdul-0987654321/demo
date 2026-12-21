@@ -3,7 +3,11 @@ import path from 'node:path';
 import { getTopicByIndex, TOPICS } from './topics.js';
 import { generatePostCopy } from './copywriter.js';
 import { renderCarouselSlides } from './renderer.js';
-import { publishPost, uploadLocalMediaToZernio } from './zernio.js';
+import {
+  publishPost,
+  resolveConnectedTargets,
+  uploadLocalMediaToZernio,
+} from './zernio.js';
 import { sendRunReportEmail } from './email.js';
 import { appendHistory, appendLog, getState, saveState } from './store.js';
 
@@ -82,6 +86,7 @@ export async function runAutomationSlot({
     cycleNumber,
     status: dryRun ? 'dry_run' : 'published',
     facebookUrl: null,
+    linkedinUrl: null,
     instagramUrl: null,
     captionPreview: '',
     hashtags: [],
@@ -137,15 +142,20 @@ export async function runAutomationSlot({
         `DRY RUN — skipped Zernio publish for Topic #${topic.index} (${report.mediaKind})`
       );
     } else {
-      const fbAccountId = process.env.ZERNIO_FB_ACCOUNT_ID?.trim() || null;
-      const igAccountId = process.env.ZERNIO_IG_ACCOUNT_ID?.trim() || null;
+      const { fbAccountId, liAccountId, igAccountId } = await resolveConnectedTargets({
+        forceRefresh: true,
+      });
 
-      if (!igAccountId) {
-        await appendLog(
-          'info',
-          'ZERNIO_IG_ACCOUNT_ID is not set — publishing to Facebook Page only.'
-        );
-      }
+      const activeNames = [
+        fbAccountId ? 'Facebook' : null,
+        liAccountId ? 'LinkedIn' : null,
+        igAccountId ? 'Instagram' : null,
+      ].filter(Boolean);
+
+      await appendLog(
+        'info',
+        `Publishing Topic #${topic.index} to: ${activeNames.join(', ') || 'none'}`
+      );
 
       const mediaItems = [];
       if (useClipPath) {
@@ -162,10 +172,12 @@ export async function runAutomationSlot({
         fullCaption: copy.fullCaption,
         mediaItems,
         fbAccountId,
+        liAccountId,
         igAccountId,
       });
 
       report.facebookUrl = zernioRes.facebookUrl;
+      report.linkedinUrl = zernioRes.linkedinUrl;
       report.instagramUrl = zernioRes.instagramUrl;
       report.zernioPostId = zernioRes.zernioPostId;
       report.status =
@@ -177,6 +189,7 @@ export async function runAutomationSlot({
       await appendLog('info', `Published Topic #${topic.index} via Zernio`, {
         zernioPostId: zernioRes.zernioPostId,
         facebookUrl: zernioRes.facebookUrl,
+        linkedinUrl: zernioRes.linkedinUrl,
         instagramUrl: zernioRes.instagramUrl,
       });
     }

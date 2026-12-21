@@ -48,12 +48,17 @@ export async function sendRunReportEmail(report) {
   const linksHtml = [];
   if (report.facebookUrl) {
     linksHtml.push(
-      `<a href="${escapeHtml(report.facebookUrl)}" style="display:inline-block;padding:10px 16px;background:#04342C;color:#E1F5EE;text-decoration:none;border-radius:6px;font-weight:700;margin-right:8px;">View Facebook Post &rarr;</a>`
+      `<a href="${escapeHtml(report.facebookUrl)}" style="display:inline-block;padding:10px 16px;background:#04342C;color:#E1F5EE;text-decoration:none;border-radius:6px;font-weight:700;margin:0 8px 8px 0;">View Facebook Post &rarr;</a>`
+    );
+  }
+  if (report.linkedinUrl) {
+    linksHtml.push(
+      `<a href="${escapeHtml(report.linkedinUrl)}" style="display:inline-block;padding:10px 16px;background:#04342C;color:#E1F5EE;text-decoration:none;border-radius:6px;font-weight:700;margin:0 8px 8px 0;">View LinkedIn Post &rarr;</a>`
     );
   }
   if (report.instagramUrl) {
     linksHtml.push(
-      `<a href="${escapeHtml(report.instagramUrl)}" style="display:inline-block;padding:10px 16px;background:#04342C;color:#E1F5EE;text-decoration:none;border-radius:6px;font-weight:700;">View Instagram Post &rarr;</a>`
+      `<a href="${escapeHtml(report.instagramUrl)}" style="display:inline-block;padding:10px 16px;background:#04342C;color:#E1F5EE;text-decoration:none;border-radius:6px;font-weight:700;margin:0 8px 8px 0;">View Instagram Post &rarr;</a>`
     );
   }
 

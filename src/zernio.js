@@ -4,6 +4,8 @@ import path from 'node:path';
 
 const ZERNIO_BASE_URL = 'https://zernio.com/api/v1';
 
+let accountsCache = { fetchedAt: 0, accounts: [] };
+
 function getApiKey() {
   const key = process.env.ZERNIO_API_KEY?.trim();
   if (!key) {
@@ -107,8 +109,51 @@ function extractUrls(postResponse) {
     zernioPostId: post._id || post.id || null,
     status: post.status || 'unknown',
     facebookUrl: findUrl('facebook'),
+    linkedinUrl: findUrl('linkedin'),
     instagramUrl: findUrl('instagram'),
     platforms,
+  };
+}
+
+export async function resolveConnectedTargets({ forceRefresh = false } = {}) {
+  const envFb = process.env.ZERNIO_FB_ACCOUNT_ID?.trim() || null;
+  const envLi = process.env.ZERNIO_LI_ACCOUNT_ID?.trim() || null;
+  const envIg = process.env.ZERNIO_IG_ACCOUNT_ID?.trim() || null;
+  const envProfile = process.env.ZERNIO_PROFILE_ID?.trim() || null;
+
+  let accounts = [];
+  if (process.env.ZERNIO_API_KEY?.trim()) {
+    const now = Date.now();
+    if (forceRefresh || now - accountsCache.fetchedAt > 60_000) {
+      try {
+        accounts = await getAccounts();
+        accountsCache = { fetchedAt: now, accounts };
+      } catch {
+        accounts = accountsCache.accounts || [];
+      }
+    } else {
+      accounts = accountsCache.accounts;
+    }
+  }
+
+  const pickAccount = (platformName) =>
+    accounts.find(
+      (a) =>
+        a.platform === platformName &&
+        a.status !== 'disconnected' &&
+        a.status !== 'error'
+    ) || accounts.find((a) => a.platform === platformName) || null;
+
+  const fbAcc = pickAccount('facebook');
+  const liAcc = pickAccount('linkedin');
+  const igAcc = pickAccount('instagram');
+
+  return {
+    fbAccountId: envFb || fbAcc?.accountId || null,
+    liAccountId: envLi || liAcc?.accountId || null,
+    igAccountId: envIg || igAcc?.accountId || null,
+    profileId: envProfile || fbAcc?.profileId || liAcc?.profileId || igAcc?.profileId || null,
+    accounts,
   };
 }
 
@@ -123,11 +168,15 @@ export async function publishPost({
   fullCaption,
   mediaItems,
   fbAccountId,
+  liAccountId,
   igAccountId,
 }) {
   const targets = [];
   if (fbAccountId) {
     targets.push({ platform: 'facebook', accountId: fbAccountId });
+  }
+  if (liAccountId) {
+    targets.push({ platform: 'linkedin', accountId: liAccountId });
   }
   if (igAccountId) {
     targets.push({ platform: 'instagram', accountId: igAccountId });
@@ -135,7 +184,7 @@ export async function publishPost({
 
   if (targets.length === 0) {
     throw new Error(
-      'Neither ZERNIO_FB_ACCOUNT_ID nor ZERNIO_IG_ACCOUNT_ID is configured.'
+      'No connected Facebook, LinkedIn, or Instagram accounts found in Zernio.'
     );
   }
 

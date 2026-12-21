@@ -4,6 +4,7 @@ import cron from 'node-cron';
 import path from 'node:path';
 import { getTopicByIndex } from './src/topics.js';
 import { appendLog, getHistory, getLogs, getState } from './src/store.js';
+import { resolveConnectedTargets } from './src/zernio.js';
 import {
   getNextScheduledRuns,
   isRunLocked,
@@ -23,10 +24,12 @@ function isDryRun() {
   return String(process.env.DRY_RUN ?? 'true').toLowerCase() !== 'false';
 }
 
-function getPlatformStatus() {
+async function getPlatformStatus() {
+  const resolved = await resolveConnectedTargets();
   return {
-    facebook: Boolean(process.env.ZERNIO_FB_ACCOUNT_ID?.trim()),
-    instagram: Boolean(process.env.ZERNIO_IG_ACCOUNT_ID?.trim()),
+    facebook: Boolean(resolved.fbAccountId),
+    linkedin: Boolean(resolved.liAccountId),
+    instagram: Boolean(resolved.igAccountId),
   };
 }
 
@@ -48,23 +51,24 @@ function requireAdminToken(req, res, next) {
 app.get('/favicon.ico', (_req, res) => res.status(204).end());
 
 app.get('/health', async (_req, res) => {
-  const state = await getState();
+  const [state, platforms] = await Promise.all([getState(), getPlatformStatus()]);
   res.json({
     ok: true,
     uptime: Math.round(process.uptime()),
     dryRun: isDryRun(),
     nextTopicIndex: state.nextTopicIndex,
     cycleNumber: state.cycleNumber,
-    platforms: getPlatformStatus(),
+    platforms,
     schedule: [CRON_SLOT_1, CRON_SLOT_2],
   });
 });
 
 app.get('/api/dashboard', async (_req, res) => {
-  const [state, history, logs] = await Promise.all([
+  const [state, history, logs, platforms] = await Promise.all([
     getState(),
     getHistory(30),
     getLogs(40),
+    getPlatformStatus(),
   ]);
   const nextTopic = getTopicByIndex(state.nextTopicIndex);
 
@@ -74,7 +78,7 @@ app.get('/api/dashboard', async (_req, res) => {
     dryRun: isDryRun(),
     running: isRunLocked(),
     adminTokenRequired: Boolean(process.env.ADMIN_TOKEN?.trim()),
-    platforms: getPlatformStatus(),
+    platforms,
     state,
     nextTopic,
     nextRuns: getNextScheduledRuns(),

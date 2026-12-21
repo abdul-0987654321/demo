@@ -58,6 +58,11 @@ function renderDashboard(data) {
     }</span>`
   );
   pills.push(
+    `<span class="pill ${data.platforms?.linkedin ? 'pill-live' : 'pill-pending'}">LI: ${
+      data.platforms?.linkedin ? 'Connected' : 'Not Set'
+    }</span>`
+  );
+  pills.push(
     `<span class="pill ${data.platforms?.instagram ? 'pill-live' : 'pill-pending'}">IG: ${
       data.platforms?.instagram ? 'Connected' : 'Pending'
     }</span>`
@@ -113,6 +118,13 @@ function renderHistory(items) {
           `<a class="link-btn" href="${escapeHtml(
             item.facebookUrl
           )}" target="_blank" rel="noopener noreferrer">Facebook &#8599;</a>`
+        );
+      }
+      if (item.linkedinUrl) {
+        links.push(
+          `<a class="link-btn" href="${escapeHtml(
+            item.linkedinUrl
+          )}" target="_blank" rel="noopener noreferrer">LinkedIn &#8599;</a>`
         );
       }
       if (item.instagramUrl) {
