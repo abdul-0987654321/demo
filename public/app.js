@@ -18,10 +18,27 @@ const els = {
   modalTitle: document.getElementById('modal-title'),
   modalSlides: document.getElementById('modal-slides'),
   modalCaption: document.getElementById('modal-caption'),
+  tabOverviewBtn: document.getElementById('tab-overview-btn'),
+  tabInboxBtn: document.getElementById('tab-inbox-btn'),
+  overviewView: document.getElementById('overview-view'),
+  inboxView: document.getElementById('inbox-view'),
+  setupCommentsBtn: document.getElementById('setup-comments-btn'),
+  commentRulesBox: document.getElementById('comment-rules-box'),
+  toggleDmAutoBtn: document.getElementById('toggle-dm-auto-btn'),
+  sweepDmsBtn: document.getElementById('sweep-dms-btn'),
+  refreshInboxBtn: document.getElementById('refresh-inbox-btn'),
+  conversationsList: document.getElementById('conversations-list'),
+  threadHeader: document.getElementById('thread-header'),
+  threadMessages: document.getElementById('thread-messages'),
+  threadReplyBar: document.getElementById('thread-reply-bar'),
+  manualReplyInput: document.getElementById('manual-reply-input'),
+  sendManualReplyBtn: document.getElementById('send-manual-reply-btn'),
 };
 
 let currentHistory = [];
 let autoPostingEnabled = true;
+let dmAutoReplyEnabled = true;
+let activeConversation = null;
 
 function escapeHtml(val) {
   return String(val ?? '')
@@ -286,6 +303,216 @@ async function syncHistoryLinks() {
 els.toggleAutoBtn.addEventListener('click', toggleAutoPosting);
 els.liveTestBtn.addEventListener('click', runLiveTestPost);
 els.syncLinksBtn.addEventListener('click', syncHistoryLinks);
+
+async function loadInbox() {
+  const res = await fetch('/api/inbox');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Failed to load inbox');
+
+  dmAutoReplyEnabled = data.dmAutoReplyEnabled !== false;
+  els.toggleDmAutoBtn.textContent = dmAutoReplyEnabled
+    ? 'Auto-Reply: ON'
+    : 'Auto-Reply: OFF';
+  els.toggleDmAutoBtn.className = dmAutoReplyEnabled
+    ? 'btn btn-primary btn-sm'
+    : 'btn btn-danger btn-sm';
+
+  if (data.rulesError) {
+    els.commentRulesBox.innerHTML = `<div class="muted" style="color:#991b1b;">${escapeHtml(
+      data.rulesError
+    )}</div>`;
+  } else if (!data.rules || data.rules.length === 0) {
+    els.commentRulesBox.innerHTML =
+      '<div class="muted">No comment rules active yet. Click <strong>Activate / Verify Rules</strong> above.</div>';
+  } else {
+    els.commentRulesBox.innerHTML = data.rules
+      .map(
+        (r) => `<div class="rule-item">
+          <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;">
+            <strong>${escapeHtml(r.platform.toUpperCase())} &middot; ${escapeHtml(r.name)}</strong>
+            <span class="status-badge status-published">${escapeHtml(r.status)}</span>
+          </div>
+          <div class="muted" style="margin-top:4px;">Keywords: ${escapeHtml(
+            (r.keywords || []).join(', ')
+          )}</div>
+          <div class="muted" style="margin-top:4px;">Public Reply: "${escapeHtml(
+            r.commentReply
+          )}" &middot; ${r.hasDm ? 'Has DM' : 'Public Reply Only (No DM)'}</div>
+        </div>`
+      )
+      .join('');
+  }
+
+  if (data.conversationsError) {
+    els.conversationsList.innerHTML = `<div class="empty-cell">${escapeHtml(
+      data.conversationsError
+    )}</div>`;
+  } else if (!data.conversations || data.conversations.length === 0) {
+    els.conversationsList.innerHTML =
+      '<div class="empty-cell">No incoming DM conversations yet.</div>';
+  } else {
+    els.conversationsList.innerHTML = data.conversations
+      .map(
+        (c) => `<div class="conv-item ${
+          activeConversation?.id === c.id ? 'active' : ''
+        }" data-conv-id="${escapeHtml(c.id)}" data-account-id="${escapeHtml(
+          c.accountId || ''
+        )}" data-name="${escapeHtml(c.participantName)}">
+          <div style="display:flex;justify-content:space-between;gap:6px;">
+            <strong>${escapeHtml(c.participantName)}</strong>
+            <span class="muted">${escapeHtml(c.platform.toUpperCase())}</span>
+          </div>
+          <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
+            c.lastMessage || 'No message preview'
+          )}</div>
+        </div>`
+      )
+      .join('');
+
+    els.conversationsList.querySelectorAll('.conv-item').forEach((item) => {
+      item.addEventListener('click', () =>
+        openConversation({
+          id: item.dataset.convId,
+          accountId: item.dataset.accountId,
+          participantName: item.dataset.name,
+        })
+      );
+    });
+  }
+}
+
+async function openConversation(conv) {
+  activeConversation = conv;
+  els.threadHeader.textContent = `Chat with ${conv.participantName}`;
+  els.threadMessages.innerHTML = '<div class="muted">Loading messages...</div>';
+  els.threadReplyBar.classList.remove('hidden');
+
+  try {
+    const res = await fetch(
+      `/api/inbox/conversations/${encodeURIComponent(conv.id)}/messages`
+    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Failed to load messages');
+
+    if (!data.messages || data.messages.length === 0) {
+      els.threadMessages.innerHTML = '<div class="muted">No messages in thread.</div>';
+      return;
+    }
+
+    els.threadMessages.innerHTML = data.messages
+      .map(
+        (m) =>
+          `<div class="msg-bubble ${
+            m.direction === 'outbound' ? 'msg-outbound' : 'msg-inbound'
+          }">${escapeHtml(m.text)}</div>`
+      )
+      .join('');
+    els.threadMessages.scrollTop = els.threadMessages.scrollHeight;
+  } catch (err) {
+    els.threadMessages.innerHTML = `<div class="muted" style="color:#991b1b;">${escapeHtml(
+      err.message
+    )}</div>`;
+  }
+}
+
+function switchTab(tab) {
+  const isInbox = tab === 'inbox';
+  els.tabOverviewBtn.classList.toggle('active', !isInbox);
+  els.tabInboxBtn.classList.toggle('active', isInbox);
+  els.overviewView.classList.toggle('hidden', isInbox);
+  els.inboxView.classList.toggle('hidden', !isInbox);
+  if (isInbox) {
+    loadInbox().catch((e) => showToast(e.message, true));
+  }
+}
+
+els.tabOverviewBtn.addEventListener('click', () => switchTab('overview'));
+els.tabInboxBtn.addEventListener('click', () => switchTab('inbox'));
+
+els.setupCommentsBtn.addEventListener('click', async () => {
+  els.setupCommentsBtn.disabled = true;
+  els.setupCommentsBtn.textContent = 'Activating...';
+  try {
+    const res = await fetch('/api/comments/setup', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Setup failed');
+    showToast('Comment auto-reply rules verified & active!');
+    await loadInbox();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    els.setupCommentsBtn.disabled = false;
+    els.setupCommentsBtn.textContent = 'Activate / Verify Rules';
+  }
+});
+
+els.toggleDmAutoBtn.addEventListener('click', async () => {
+  els.toggleDmAutoBtn.disabled = true;
+  try {
+    const res = await fetch('/api/inbox/auto-reply/toggle', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: !dmAutoReplyEnabled }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Toggle failed');
+    showToast(`DM Auto-Reply ${data.dmAutoReplyEnabled ? 'ENABLED' : 'PAUSED'}.`);
+    await loadInbox();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    els.toggleDmAutoBtn.disabled = false;
+  }
+});
+
+els.sweepDmsBtn.addEventListener('click', async () => {
+  els.sweepDmsBtn.disabled = true;
+  els.sweepDmsBtn.textContent = 'Checking...';
+  try {
+    const res = await fetch('/api/inbox/auto-reply/sweep', { method: 'POST' });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Sweep failed');
+    showToast(`Checked ${data.checked || 0} conversation(s), replied to ${data.replied || 0}.`);
+    await loadInbox();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    els.sweepDmsBtn.disabled = false;
+    els.sweepDmsBtn.textContent = 'Check & Reply New DMs Now';
+  }
+});
+
+els.refreshInboxBtn.addEventListener('click', () =>
+  loadInbox().catch((e) => showToast(e.message, true))
+);
+
+els.sendManualReplyBtn.addEventListener('click', async () => {
+  if (!activeConversation) return;
+  const text = els.manualReplyInput.value.trim();
+  if (!text) return;
+  els.sendManualReplyBtn.disabled = true;
+  try {
+    const res = await fetch(
+      `/api/inbox/conversations/${encodeURIComponent(activeConversation.id)}/reply`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          accountId: activeConversation.accountId,
+          message: text,
+        }),
+      }
+    );
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || 'Reply failed');
+    els.manualReplyInput.value = '';
+    await openConversation(activeConversation);
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    els.sendManualReplyBtn.disabled = false;
+  }
+});
 
 els.refreshBtn.addEventListener('click', () => loadDashboard().catch((e) => showToast(e.message, true)));
 els.modalCloseBg.addEventListener('click', closeModal);

@@ -12,7 +12,18 @@ import {
   saveState,
   updateHistoryEntry,
 } from './src/store.js';
-import { getPost, resolveConnectedTargets } from './src/zernio.js';
+import {
+  COMMENT_TRIGGER_KEYWORDS,
+  ensurePublicCommentRules,
+  FIXED_REPLY_TEXT,
+  getInboxMessages,
+  getPost,
+  listCommentAutomations,
+  listCommentedPosts,
+  listInboxConversations,
+  resolveConnectedTargets,
+  sendInboxReply,
+} from './src/zernio.js';
 import {
   ensureActiveMonthTopics,
   getActiveTopicFromState,
@@ -186,6 +197,217 @@ app.post('/api/posts/sync', async (_req, res) => {
   res.json({ ok: true, updatedCount, errors });
 });
 
+let dmSweepRunning = false;
+
+async function recordRepliedDmKey(key) {
+  await saveState((cur) => {
+    const existing = Array.isArray(cur.repliedDmKeys) ? cur.repliedDmKeys : [];
+    if (existing.includes(key)) return cur;
+    return {
+      ...cur,
+      repliedDmKeys: [...existing, key].slice(-200),
+    };
+  });
+}
+
+export async function runDmAutoReplySweep() {
+  if (dmSweepRunning || !process.env.ZERNIO_API_KEY?.trim()) return { checked: 0, replied: 0 };
+  const state = await getState();
+  if (state.dmAutoReplyEnabled === false) return { checked: 0, replied: 0, paused: true };
+
+  dmSweepRunning = true;
+  let replied = 0;
+  try {
+    const conversations = await listInboxConversations({ folder: 'inbox', status: 'active' });
+    const repliedSet = new Set(state.repliedDmKeys || []);
+
+    for (const conv of conversations) {
+      if (!conv.id || !conv.accountId) continue;
+      if (conv.lastDirection === 'outbound') continue;
+
+      const convKey = `${conv.id}:${conv.updatedAt || conv.lastMessage || ''}`;
+      if (repliedSet.has(convKey)) continue;
+
+      try {
+        const messages = await getInboxMessages(conv.id);
+        const latest = messages[messages.length - 1];
+        if (!latest || latest.direction === 'outbound') {
+          await recordRepliedDmKey(convKey);
+          continue;
+        }
+        const msgKey = latest.id ? `msg:${latest.id}` : convKey;
+        if (repliedSet.has(msgKey) || latest.text === FIXED_REPLY_TEXT) {
+          await recordRepliedDmKey(convKey);
+          continue;
+        }
+
+        await sendInboxReply({
+          conversationId: conv.id,
+          accountId: conv.accountId,
+          message: FIXED_REPLY_TEXT,
+        });
+        await recordRepliedDmKey(convKey);
+        if (latest.id) await recordRepliedDmKey(msgKey);
+        repliedSet.add(convKey);
+        replied += 1;
+        await appendLog(
+          'info',
+          `Auto-replied to incoming ${conv.platform || 'DM'} message from ${conv.participantName}`
+        );
+      } catch (err) {
+        await appendLog('warn', `DM auto-reply failed for ${conv.id}: ${err.message}`);
+      }
+    }
+    return { checked: conversations.length, replied };
+  } catch (err) {
+    return { checked: 0, replied: 0, error: err.message };
+  } finally {
+    dmSweepRunning = false;
+  }
+}
+
+app.get('/api/inbox', async (_req, res) => {
+  const [state, targets] = await Promise.all([getState(), resolveConnectedTargets()]);
+  const result = {
+    ok: true,
+    dmAutoReplyEnabled: state.dmAutoReplyEnabled !== false,
+    fixedReplyText: FIXED_REPLY_TEXT,
+    triggerKeywords: COMMENT_TRIGGER_KEYWORDS,
+    platforms: {
+      facebook: Boolean(targets.fbAccountId),
+      linkedin: Boolean(targets.liAccountId),
+    },
+    rules: [],
+    rulesError: null,
+    conversations: [],
+    conversationsError: null,
+    commentedPosts: [],
+    commentsError: null,
+  };
+
+  if (!process.env.ZERNIO_API_KEY?.trim()) {
+    return res.json(result);
+  }
+
+  await Promise.all([
+    listCommentAutomations(targets.profileId)
+      .then((rules) => {
+        result.rules = rules;
+      })
+      .catch((err) => {
+        result.rulesError = err.message;
+      }),
+    listInboxConversations({ folder: 'inbox', status: 'active' })
+      .then((convs) => {
+        result.conversations = convs;
+      })
+      .catch((err) => {
+        result.conversationsError = err.message;
+      }),
+    listCommentedPosts()
+      .then((posts) => {
+        result.commentedPosts = Array.isArray(posts) ? posts.slice(0, 15) : [];
+      })
+      .catch((err) => {
+        result.commentsError = err.message;
+      }),
+  ]);
+
+  res.json(result);
+});
+
+app.get('/api/inbox/conversations/:id/messages', async (req, res) => {
+  try {
+    const messages = await getInboxMessages(req.params.id);
+    res.json({ ok: true, messages });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/inbox/conversations/:id/reply', async (req, res) => {
+  try {
+    const { accountId, message } = req.body || {};
+    if (!accountId || !message?.trim()) {
+      return res.status(400).json({ ok: false, error: 'accountId and message are required.' });
+    }
+    const data = await sendInboxReply({
+      conversationId: req.params.id,
+      accountId,
+      message: message.trim(),
+    });
+    res.json({ ok: true, data });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/inbox/auto-reply/toggle', async (req, res) => {
+  const cur = await getState();
+  const nextVal =
+    typeof req.body?.enabled === 'boolean'
+      ? req.body.enabled
+      : cur.dmAutoReplyEnabled === false;
+  const updated = await saveState({ dmAutoReplyEnabled: nextVal });
+  await appendLog('info', `DM Auto-Reply ${nextVal ? 'ENABLED' : 'PAUSED'} from dashboard.`);
+  res.json({ ok: true, dmAutoReplyEnabled: updated.dmAutoReplyEnabled });
+});
+
+app.post('/api/inbox/auto-reply/sweep', async (_req, res) => {
+  const result = await runDmAutoReplySweep();
+  res.json({ ok: true, ...result });
+});
+
+app.post('/api/comments/setup', async (_req, res) => {
+  try {
+    const data = await ensurePublicCommentRules();
+    await appendLog('info', 'Verified/activated FB & LinkedIn public commentReply rules in Zernio.', {
+      results: data.results,
+    });
+    res.json({ ok: true, ...data });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.post('/api/webhooks/zernio', (req, res) => {
+  res.status(200).json({ ok: true });
+
+  const eventName =
+    req.headers['x-zernio-event']?.toString() || req.body?.event || '';
+  if (eventName !== 'message.received') return;
+
+  (async () => {
+    const state = await getState();
+    if (state.dmAutoReplyEnabled === false) return;
+
+    const payload = req.body?.data || req.body || {};
+    const conversationId =
+      payload.conversationId || payload.conversation?.id || payload.conversation?._id;
+    const accountId = payload.accountId || payload.conversation?.accountId;
+    const messageId = payload.messageId || payload.message?.id || payload.id;
+    const isFromMe = Boolean(
+      payload.isFromMe ||
+        payload.direction === 'outbound' ||
+        payload.message?.direction === 'outbound'
+    );
+
+    if (!conversationId || !accountId || isFromMe) return;
+    const msgKey = messageId ? `msg:${messageId}` : `wh:${conversationId}:${Date.now()}`;
+    if ((state.repliedDmKeys || []).includes(msgKey)) return;
+
+    await sendInboxReply({
+      conversationId,
+      accountId,
+      message: FIXED_REPLY_TEXT,
+    });
+    await recordRepliedDmKey(msgKey);
+    await appendLog('info', `Webhook auto-replied to incoming DM (${conversationId}).`);
+  })().catch((err) => {
+    appendLog('warn', `Webhook DM auto-reply failed: ${err.message}`).catch(() => {});
+  });
+});
+
 app.post('/api/run/preview', async (req, res) => {
   try {
     const useMock =
@@ -258,11 +480,19 @@ function startSelfKeepAlive() {
   }, intervalMs).unref();
 }
 
+function startDmPollingLoop() {
+  const intervalMs = 2 * 60 * 1000;
+  setInterval(() => {
+    runDmAutoReplySweep().catch(() => {});
+  }, intervalMs).unref();
+}
+
 export async function startServer() {
   const sheetRes = await hydrateFromSheet();
   await ensureActiveMonthTopics({ mock: !process.env.OPENAI_API_KEY?.trim() });
   startCronJobs();
   startSelfKeepAlive();
+  startDmPollingLoop();
 
   return app.listen(PORT, () => {
     const dbNote = isSheetConnected()

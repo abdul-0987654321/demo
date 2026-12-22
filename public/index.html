@@ -29,8 +29,14 @@
     </header>
 
     <main class="container">
+      <nav class="tab-bar" aria-label="Dashboard sections">
+        <button id="tab-overview-btn" type="button" class="tab-btn active">Overview</button>
+        <button id="tab-inbox-btn" type="button" class="tab-btn">Inbox &amp; Auto-Replies</button>
+      </nav>
+
       <div id="toast-box" class="toast hidden" role="alert"></div>
 
+      <div id="overview-view">
       <!-- KPI Overview Grid -->
       <section class="grid-3">
         <article class="card">
@@ -100,13 +106,79 @@
       </section>
 
       <!-- Recent Logs -->
-      <section class="card">
+      <section class="card" style="margin-top:18px;">
         <div class="section-header">
           <h2>Recent Live Logs</h2>
           <span class="muted">Latest 40 events</span>
         </div>
         <div id="logs-box" class="logs-box">Loading logs...</div>
       </section>
+      </div>
+
+      <!-- Inbox & Auto-Replies View -->
+      <div id="inbox-view" class="hidden">
+        <section class="grid-2">
+          <article class="card">
+            <div class="section-header">
+              <div>
+                <h2>Public Comment Auto-Reply Rules</h2>
+                <p class="muted">Facebook Page &amp; LinkedIn (Public reply only, no private DM)</p>
+              </div>
+              <button id="setup-comments-btn" type="button" class="btn btn-primary btn-sm">
+                Activate / Verify Rules
+              </button>
+            </div>
+            <div id="comment-rules-box" class="rules-list">Loading rules...</div>
+          </article>
+
+          <article class="card">
+            <div class="section-header">
+              <div>
+                <h2>DM Auto-Reply (Fixed Message)</h2>
+                <p class="muted">Facebook Messenger DMs via Zernio Inbox (LinkedIn blocks 3rd-party DMs)</p>
+              </div>
+              <button id="toggle-dm-auto-btn" type="button" class="btn btn-secondary btn-sm">
+                Auto-Reply: ON
+              </button>
+            </div>
+            <div class="fixed-reply-box">
+              <div class="card-label">AUTO-REPLY TEXT FOR ANY INCOMING DM</div>
+              <code id="fixed-reply-preview">Here you can check the demos and contact me: https://abduldev.tech</code>
+            </div>
+            <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;">
+              <button id="sweep-dms-btn" type="button" class="btn btn-secondary btn-sm">
+                Check &amp; Reply New DMs Now
+              </button>
+              <button id="refresh-inbox-btn" type="button" class="btn btn-secondary btn-sm">
+                Refresh Inbox
+              </button>
+            </div>
+          </article>
+        </section>
+
+        <section class="card" style="margin-top:18px;">
+          <div class="section-header">
+            <div>
+              <h2>Inbox Messages (Facebook DMs)</h2>
+              <p class="muted">Select any conversation to inspect messages or send a reply</p>
+            </div>
+          </div>
+
+          <div class="inbox-split">
+            <div id="conversations-list" class="conversations-list">Loading conversations...</div>
+            <div class="thread-panel">
+              <div id="thread-header" class="thread-header">Select a conversation</div>
+              <div id="thread-messages" class="thread-messages"></div>
+              <div id="thread-reply-bar" class="thread-reply-bar hidden">
+                <input id="manual-reply-input" type="text" placeholder="Type reply..." />
+                <button id="send-manual-reply-btn" type="button" class="btn btn-primary btn-sm">
+                  Send
+                </button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
     </main>
 
     <!-- Carousel Preview Modal -->

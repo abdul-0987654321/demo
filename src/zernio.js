@@ -229,6 +229,19 @@ export async function publishPost({
   return result;
 }
 
+export const FIXED_REPLY_TEXT =
+  'Here you can check the demos and contact me: https://abduldev.tech';
+
+export const COMMENT_TRIGGER_KEYWORDS = [
+  'BOT',
+  'POST',
+  'yes',
+  'interested',
+  'need',
+  'price',
+  'demo',
+];
+
 export async function createCommentAutomation({
   profileId,
   accountId,
@@ -249,4 +262,169 @@ export async function createCommentAutomation({
       isActive: true,
     }),
   });
+}
+
+export async function listCommentAutomations(profileId = null) {
+  const query = new URLSearchParams({ include: 'graph' });
+  if (profileId) query.set('profileId', profileId);
+  const data = await zernioFetch(`/comment-automations?${query.toString()}`, {
+    method: 'GET',
+  });
+  const list =
+    data?.automations || data?.data || (Array.isArray(data) ? data : []);
+  return list.map((r) => ({
+    id: r.id || r._id,
+    name: r.name || 'Comment Rule',
+    platform: String(r.platform || '').toLowerCase(),
+    accountId: r.accountId?._id || r.accountId || null,
+    trigger: r.trigger || 'comment',
+    status: r.status || (r.isActive === false ? 'paused' : 'active'),
+    keywords: Array.isArray(r.keywords) ? r.keywords : [],
+    commentReply: r.commentReply || '',
+    hasDm: Boolean(r.dmMessage || (Array.isArray(r.dmMessageVariations) && r.dmMessageVariations.length)),
+    stats: r.stats || null,
+  }));
+}
+
+export async function ensurePublicCommentRules() {
+  const { fbAccountId, liAccountId, profileId } = await resolveConnectedTargets({
+    forceRefresh: true,
+  });
+
+  if (!fbAccountId && !liAccountId) {
+    throw new Error(
+      'No connected Facebook or LinkedIn accounts found. Check ZERNIO_API_KEY.'
+    );
+  }
+  if (!profileId) {
+    throw new Error(
+      'ZERNIO_PROFILE_ID could not be resolved from Zernio accounts.'
+    );
+  }
+
+  let existing = [];
+  try {
+    existing = await listCommentAutomations(profileId);
+  } catch {
+    existing = [];
+  }
+
+  const results = [];
+  const targets = [
+    fbAccountId
+      ? {
+          platform: 'facebook',
+          accountId: fbAccountId,
+          name: 'Abdul Dev Facebook Public Reply',
+        }
+      : null,
+    liAccountId
+      ? {
+          platform: 'linkedin',
+          accountId: liAccountId,
+          name: 'Abdul Dev LinkedIn Public Reply',
+        }
+      : null,
+  ].filter(Boolean);
+
+  for (const target of targets) {
+    const match = existing.find(
+      (r) =>
+        (r.accountId === target.accountId || r.platform === target.platform) &&
+        r.status === 'active' &&
+        !r.hasDm &&
+        r.commentReply === FIXED_REPLY_TEXT
+    );
+
+    if (match) {
+      results.push({
+        platform: target.platform,
+        action: 'already_active',
+        ruleId: match.id,
+      });
+      continue;
+    }
+
+    const created = await createCommentAutomation({
+      profileId,
+      accountId: target.accountId,
+      name: target.name,
+      keywords: COMMENT_TRIGGER_KEYWORDS,
+      commentReply: FIXED_REPLY_TEXT,
+    });
+    results.push({
+      platform: target.platform,
+      action: 'created',
+      rule: created?.automation || created?.data || created,
+    });
+  }
+
+  const activeRules = await listCommentAutomations(profileId).catch(() => existing);
+  return { profileId, results, activeRules };
+}
+
+export async function listInboxConversations({ folder = 'inbox', status = 'active' } = {}) {
+  const query = new URLSearchParams({ folder, status });
+  const data = await zernioFetch(`/inbox/conversations?${query.toString()}`, {
+    method: 'GET',
+  });
+  const list =
+    data?.conversations || data?.data || (Array.isArray(data) ? data : []);
+  return list.map((c) => ({
+    id: c.id || c._id || c.conversationId,
+    platform: String(c.platform || '').toLowerCase(),
+    accountId: c.accountId?._id || c.accountId || null,
+    participantName:
+      c.participant?.name ||
+      c.participantName ||
+      c.senderName ||
+      c.contact?.name ||
+      'Visitor',
+    participantHandle:
+      c.participant?.username || c.participantHandle || c.senderUsername || null,
+    lastMessage:
+      typeof c.lastMessage === 'string'
+        ? c.lastMessage
+        : c.lastMessage?.text || c.lastMessage?.message || c.snippet || '',
+    lastDirection:
+      c.lastMessage?.direction ||
+      c.lastMessage?.senderType ||
+      (c.lastMessage?.isFromMe ? 'outbound' : null),
+    unreadCount: Number(c.unreadCount || 0),
+    updatedAt: c.updatedAt || c.lastMessageAt || c.createdAt || null,
+    folder: c.folder || folder,
+  }));
+}
+
+export async function getInboxMessages(conversationId) {
+  const data = await zernioFetch(
+    `/inbox/conversations/${encodeURIComponent(conversationId)}/messages`,
+    { method: 'GET' }
+  );
+  const list = data?.messages || data?.data || (Array.isArray(data) ? data : []);
+  return list.map((m) => ({
+    id: m.id || m._id || m.messageId,
+    text: m.text || m.message || m.content || '',
+    direction:
+      m.direction ||
+      (m.isFromMe || m.isOutbound || m.senderType === 'page' ? 'outbound' : 'inbound'),
+    senderName: m.senderName || m.from?.name || null,
+    createdAt: m.createdAt || m.timestamp || null,
+  }));
+}
+
+export async function sendInboxReply({ conversationId, accountId, message }) {
+  return zernioFetch(
+    `/inbox/conversations/${encodeURIComponent(conversationId)}/messages`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ accountId, message }),
+    }
+  );
+}
+
+export async function listCommentedPosts() {
+  const data = await zernioFetch('/inbox/comments', { method: 'GET' });
+  const list = data?.posts || data?.comments || data?.data || (Array.isArray(data) ? data : []);
+  return list;
 }

@@ -3,6 +3,8 @@ import path from 'node:path';
 
 const DEFAULT_STATE = {
   autoPostingEnabled: true,
+  dmAutoReplyEnabled: true,
+  repliedDmKeys: [],
   activeMonth: null,
   daysInMonth: 28,
   cycleNumber: 1,
