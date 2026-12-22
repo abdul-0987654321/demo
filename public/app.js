@@ -8,6 +8,7 @@ const els = {
   toggleAutoBtn: document.getElementById('toggle-auto-btn'),
   liveTestBtn: document.getElementById('live-test-btn'),
   statsLine: document.getElementById('stats-line'),
+  syncLinksBtn: document.getElementById('sync-links-btn'),
   refreshBtn: document.getElementById('refresh-btn'),
   historyTbody: document.getElementById('history-tbody'),
   logsBox: document.getElementById('logs-box'),
@@ -265,8 +266,26 @@ async function runLiveTestPost() {
   }
 }
 
+async function syncHistoryLinks() {
+  els.syncLinksBtn.disabled = true;
+  els.syncLinksBtn.textContent = 'Syncing...';
+  try {
+    const res = await fetch('/api/posts/sync', { method: 'POST' });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Sync failed (${res.status})`);
+    showToast(`Synced ${data.updatedCount || 0} post(s) from Zernio.`);
+    await loadDashboard();
+  } catch (err) {
+    showToast(err.message, true);
+  } finally {
+    els.syncLinksBtn.disabled = false;
+    els.syncLinksBtn.textContent = 'Sync Links';
+  }
+}
+
 els.toggleAutoBtn.addEventListener('click', toggleAutoPosting);
 els.liveTestBtn.addEventListener('click', runLiveTestPost);
+els.syncLinksBtn.addEventListener('click', syncHistoryLinks);
 
 els.refreshBtn.addEventListener('click', () => loadDashboard().catch((e) => showToast(e.message, true)));
 els.modalCloseBg.addEventListener('click', closeModal);

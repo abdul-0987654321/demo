@@ -10,8 +10,9 @@ import {
   hydrateFromSheet,
   isSheetConnected,
   saveState,
+  updateHistoryEntry,
 } from './src/store.js';
-import { resolveConnectedTargets } from './src/zernio.js';
+import { getPost, resolveConnectedTargets } from './src/zernio.js';
 import {
   ensureActiveMonthTopics,
   getActiveTopicFromState,
@@ -141,6 +142,48 @@ app.post('/api/run/live-test', async (_req, res) => {
   } catch (err) {
     res.status(409).json({ ok: false, error: err.message });
   }
+});
+
+app.post('/api/posts/sync', async (_req, res) => {
+  const history = await getHistory(20);
+  let updatedCount = 0;
+  const errors = [];
+
+  for (const item of history) {
+    if (!item.zernioPostId) continue;
+    const needsSync =
+      !item.facebookUrl ||
+      !item.linkedinUrl ||
+      item.status === 'publishing' ||
+      item.status === 'partial';
+    if (!needsSync) continue;
+
+    try {
+      const latest = await getPost(item.zernioPostId);
+      const errMsgs = (latest.platformErrors || []).map(
+        (e) => `${e.platform}: ${e.error || e.status}`
+      );
+      const nextStatus =
+        latest.status === 'failed'
+          ? 'error'
+          : latest.status === 'partial' || errMsgs.length > 0
+          ? 'partial'
+          : 'published';
+
+      await updateHistoryEntry(item.id, (cur) => ({
+        ...cur,
+        facebookUrl: latest.facebookUrl || cur.facebookUrl,
+        linkedinUrl: latest.linkedinUrl || cur.linkedinUrl,
+        status: nextStatus,
+        error: errMsgs.join(' | ') || cur.error || null,
+      }));
+      updatedCount += 1;
+    } catch (err) {
+      errors.push({ id: item.id, message: err.message });
+    }
+  }
+
+  res.json({ ok: true, updatedCount, errors });
 });
 
 app.post('/api/run/preview', async (req, res) => {

@@ -178,6 +178,15 @@ export async function appendHistory(entry) {
   return entry;
 }
 
+export async function updateHistoryEntry(id, updater) {
+  const list = await getHistory(0);
+  const idx = list.findIndex((item) => item.id === id);
+  if (idx === -1) return null;
+  list[idx] = typeof updater === 'function' ? updater(list[idx]) : { ...list[idx], ...updater };
+  await atomicWriteJson('history.json', list);
+  return list[idx];
+}
+
 export async function getLogs(limit = 80) {
   const list = await readJson('logs.json', []);
   const items = Array.isArray(list) ? list : [];

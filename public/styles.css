@@ -332,7 +332,8 @@ body {
   color: var(--dark);
 }
 
-.status-dry_run {
+.status-dry_run,
+.status-partial {
   background: var(--warn-bg);
   color: var(--warn-text);
 }

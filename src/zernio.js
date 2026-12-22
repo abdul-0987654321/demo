@@ -92,26 +92,48 @@ export async function uploadLocalMediaToZernio(filePath, contentType) {
 function extractUrls(postResponse) {
   const post = postResponse?.post || postResponse?.data || postResponse || {};
   const platforms = Array.isArray(post.platforms) ? post.platforms : [];
-  const findUrl = (name) => {
-    const match = platforms.find(
-      (p) => String(p.platform || '').toLowerCase() === name
-    );
-    return (
-      match?.platformPostUrl ||
-      match?.url ||
-      match?.shareUrl ||
-      match?.postUrl ||
-      match?.permalink ||
-      null
-    );
-  };
+  const platformDetails = platforms.map((p) => ({
+    platform: String(p.platform || '').toLowerCase(),
+    status: String(p.status || post.status || 'unknown').toLowerCase(),
+    url:
+      p.platformPostUrl ||
+      p.url ||
+      p.shareUrl ||
+      p.postUrl ||
+      p.permalink ||
+      null,
+    error: p.error || p.errorMessage || null,
+  }));
+
+  const findUrl = (name) => platformDetails.find((p) => p.platform === name)?.url || null;
+  const platformErrors = platformDetails.filter(
+    (p) => p.error || p.status === 'failed'
+  );
+
   return {
     zernioPostId: post._id || post.id || null,
-    status: post.status || 'unknown',
+    status: String(post.status || 'unknown').toLowerCase(),
     facebookUrl: findUrl('facebook'),
     linkedinUrl: findUrl('linkedin'),
+    platformDetails,
+    platformErrors,
     platforms,
   };
+}
+
+function isPlatformPending(result, name) {
+  const entry = result.platformDetails?.find((p) => p.platform === name);
+  if (!entry) return false;
+  if (entry.url || entry.error || entry.status === 'failed') return false;
+  return entry.status === 'publishing' || entry.status === 'pending' || entry.status === 'scheduled';
+}
+
+function shouldKeepPolling(result, { fbAccountId, liAccountId }) {
+  if (!result?.zernioPostId) return false;
+  if (result.status === 'publishing' || result.status === 'pending') return true;
+  if (fbAccountId && !result.facebookUrl && isPlatformPending(result, 'facebook')) return true;
+  if (liAccountId && !result.linkedinUrl && isPlatformPending(result, 'linkedin')) return true;
+  return false;
 }
 
 export async function resolveConnectedTargets({ forceRefresh = false } = {}) {
@@ -193,17 +215,14 @@ export async function publishPost({
 
   let result = extractUrls(created);
 
-  // Briefly poll if Zernio is still finalizing live platform URLs.
-  if (result.zernioPostId && result.status === 'publishing') {
-    for (const delayMs of [3000, 5000, 8000]) {
-      await new Promise((r) => setTimeout(r, delayMs));
-      try {
-        const latest = await getPost(result.zernioPostId);
-        result = latest;
-        if (latest.status !== 'publishing') break;
-      } catch {
-        break;
-      }
+  // Smart-poll until all targeted platforms finish or return an explicit failure.
+  for (const delayMs of [4000, 6000, 8000, 10000]) {
+    if (!shouldKeepPolling(result, { fbAccountId, liAccountId })) break;
+    await new Promise((r) => setTimeout(r, delayMs));
+    try {
+      result = await getPost(result.zernioPostId);
+    } catch {
+      break;
     }
   }
 

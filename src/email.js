@@ -34,16 +34,27 @@ export async function sendRunReportEmail(report) {
 
   const isError = report.status === 'error';
   const isDryRun = report.status === 'dry_run';
+  const isPartial = report.status === 'partial';
   const subjectPrefix = isError
     ? '[ERROR]'
+    : isPartial
+    ? '[PARTIAL]'
     : isDryRun
     ? '[DRY RUN]'
     : '[PUBLISHED]';
 
   const subject = `${subjectPrefix} Abdul Dev Post #${report.topicIndex} (Cycle ${report.cycleNumber}) — ${report.topicTitle}`;
 
-  const statusBadgeColor = isError ? '#b91c1c' : isDryRun ? '#92400e' : '#04342C';
-  const statusBadgeBg = isError ? '#fee2e2' : isDryRun ? '#fef3c7' : '#9FE1CB';
+  const statusBadgeColor = isError
+    ? '#b91c1c'
+    : isDryRun || isPartial
+    ? '#92400e'
+    : '#04342C';
+  const statusBadgeBg = isError
+    ? '#fee2e2'
+    : isDryRun || isPartial
+    ? '#fef3c7'
+    : '#9FE1CB';
 
   const linksHtml = [];
   if (report.facebookUrl) {

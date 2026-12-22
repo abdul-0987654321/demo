@@ -255,17 +255,30 @@ export async function runAutomationSlot({
       report.facebookUrl = zernioRes.facebookUrl;
       report.linkedinUrl = zernioRes.linkedinUrl;
       report.zernioPostId = zernioRes.zernioPostId;
-      report.status =
-        zernioRes.status === 'failed' ? 'error' : 'published';
+
+      const errMessages = (zernioRes.platformErrors || []).map(
+        (e) => `${e.platform}: ${e.error || e.status}`
+      );
       if (zernioRes.status === 'failed') {
-        report.error = 'Zernio reported post status as failed.';
+        report.status = 'error';
+        report.error = errMessages.join(' | ') || 'Zernio reported post status as failed.';
+      } else if (zernioRes.status === 'partial' || errMessages.length > 0) {
+        report.status = 'partial';
+        report.error = errMessages.join(' | ') || 'One platform did not finish publishing.';
+      } else {
+        report.status = 'published';
       }
 
-      await appendLog('info', `Published Topic #${topic.index} via Zernio`, {
-        zernioPostId: zernioRes.zernioPostId,
-        facebookUrl: zernioRes.facebookUrl,
-        linkedinUrl: zernioRes.linkedinUrl,
-      });
+      await appendLog(
+        report.status === 'published' ? 'info' : 'warn',
+        `Zernio result for Topic #${topic.index}: ${report.status}`,
+        {
+          zernioPostId: zernioRes.zernioPostId,
+          facebookUrl: zernioRes.facebookUrl,
+          linkedinUrl: zernioRes.linkedinUrl,
+          ...(report.error ? { error: report.error } : {}),
+        }
+      );
     }
 
     if (advanceState) {
