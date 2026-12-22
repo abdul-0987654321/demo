@@ -415,6 +415,25 @@ export async function listInboxConversations({ folder = 'inbox', status = 'activ
   }));
 }
 
+export async function listAllInboxConversations() {
+  const [inboxRes, requestsRes] = await Promise.allSettled([
+    listInboxConversations({ folder: 'inbox', status: 'active' }),
+    listInboxConversations({ folder: 'requests', status: 'active' }),
+  ]);
+
+  const seen = new Set();
+  const merged = [];
+  for (const res of [inboxRes, requestsRes]) {
+    if (res.status !== 'fulfilled') continue;
+    for (const conv of res.value) {
+      if (!conv.id || seen.has(conv.id)) continue;
+      seen.add(conv.id);
+      merged.push(conv);
+    }
+  }
+  return merged;
+}
+
 export async function getInboxMessages(conversationId) {
   const data = await zernioFetch(
     `/inbox/conversations/${encodeURIComponent(conversationId)}/messages`,
@@ -442,8 +461,27 @@ export async function sendInboxReply({ conversationId, accountId, message }) {
   );
 }
 
+export async function acceptAndReplyRequest({ conversationId, accountId, message }) {
+  return zernioFetch(
+    `/inbox/conversations/${encodeURIComponent(conversationId)}/accept`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ accountId, message }),
+    }
+  );
+}
+
 export async function listCommentedPosts() {
   const data = await zernioFetch('/inbox/comments', { method: 'GET' });
   const list = data?.posts || data?.comments || data?.data || (Array.isArray(data) ? data : []);
   return list;
+}
+
+export async function getPostComments({ postId, accountId }) {
+  const query = new URLSearchParams({ accountId });
+  const data = await zernioFetch(
+    `/inbox/comments/${encodeURIComponent(postId)}?${query.toString()}`,
+    { method: 'GET' }
+  );
+  return data?.comments || data?.data || (Array.isArray(data) ? data : []);
 }

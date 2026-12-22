@@ -13,14 +13,16 @@ import {
   updateHistoryEntry,
 } from './src/store.js';
 import {
+  acceptAndReplyRequest,
   COMMENT_TRIGGER_KEYWORDS,
   ensurePublicCommentRules,
   FIXED_REPLY_TEXT,
   getInboxMessages,
   getPost,
+  getPostComments,
+  listAllInboxConversations,
   listCommentAutomations,
   listCommentedPosts,
-  listInboxConversations,
   resolveConnectedTargets,
   sendInboxReply,
 } from './src/zernio.js';
@@ -218,7 +220,7 @@ export async function runDmAutoReplySweep() {
   dmSweepRunning = true;
   let replied = 0;
   try {
-    const conversations = await listInboxConversations({ folder: 'inbox', status: 'active' });
+    const conversations = await listAllInboxConversations();
     const repliedSet = new Set(state.repliedDmKeys || []);
 
     for (const conv of conversations) {
@@ -241,11 +243,19 @@ export async function runDmAutoReplySweep() {
           continue;
         }
 
-        await sendInboxReply({
-          conversationId: conv.id,
-          accountId: conv.accountId,
-          message: FIXED_REPLY_TEXT,
-        });
+        if (conv.folder === 'requests') {
+          await acceptAndReplyRequest({
+            conversationId: conv.id,
+            accountId: conv.accountId,
+            message: FIXED_REPLY_TEXT,
+          });
+        } else {
+          await sendInboxReply({
+            conversationId: conv.id,
+            accountId: conv.accountId,
+            message: FIXED_REPLY_TEXT,
+          });
+        }
         await recordRepliedDmKey(convKey);
         if (latest.id) await recordRepliedDmKey(msgKey);
         repliedSet.add(convKey);
@@ -297,7 +307,7 @@ app.get('/api/inbox', async (_req, res) => {
       .catch((err) => {
         result.rulesError = err.message;
       }),
-    listInboxConversations({ folder: 'inbox', status: 'active' })
+    listAllInboxConversations()
       .then((convs) => {
         result.conversations = convs;
       })
@@ -320,6 +330,19 @@ app.get('/api/inbox/conversations/:id/messages', async (req, res) => {
   try {
     const messages = await getInboxMessages(req.params.id);
     res.json({ ok: true, messages });
+  } catch (err) {
+    res.status(502).json({ ok: false, error: err.message });
+  }
+});
+
+app.get('/api/inbox/comments/:postId', async (req, res) => {
+  try {
+    const accountId = req.query?.accountId?.toString().trim();
+    if (!accountId) {
+      return res.status(400).json({ ok: false, error: 'accountId query param is required.' });
+    }
+    const comments = await getPostComments({ postId: req.params.postId, accountId });
+    res.json({ ok: true, comments });
   } catch (err) {
     res.status(502).json({ ok: false, error: err.message });
   }

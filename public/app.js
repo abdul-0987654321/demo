@@ -33,6 +33,7 @@ const els = {
   threadReplyBar: document.getElementById('thread-reply-bar'),
   manualReplyInput: document.getElementById('manual-reply-input'),
   sendManualReplyBtn: document.getElementById('send-manual-reply-btn'),
+  commentedPostsBox: document.getElementById('commented-posts-box'),
 };
 
 let currentHistory = [];
@@ -359,7 +360,9 @@ async function loadInbox() {
           c.accountId || ''
         )}" data-name="${escapeHtml(c.participantName)}">
           <div style="display:flex;justify-content:space-between;gap:6px;">
-            <strong>${escapeHtml(c.participantName)}</strong>
+            <strong>${escapeHtml(c.participantName)}${
+          c.folder === 'requests' ? ' <span class="status-badge status-dry_run">Request</span>' : ''
+        }</strong>
             <span class="muted">${escapeHtml(c.platform.toUpperCase())}</span>
           </div>
           <div class="muted" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtml(
@@ -379,6 +382,85 @@ async function loadInbox() {
       );
     });
   }
+
+  renderCommentedPosts(data.commentedPosts || [], data.commentsError);
+}
+
+function renderCommentedPosts(posts, errMsg) {
+  if (errMsg) {
+    els.commentedPostsBox.innerHTML = `<div class="muted" style="color:#991b1b;">${escapeHtml(
+      errMsg
+    )}</div>`;
+    return;
+  }
+  if (!posts.length) {
+    els.commentedPostsBox.innerHTML = '<div class="muted">No posts found yet.</div>';
+    return;
+  }
+
+  els.commentedPostsBox.innerHTML = posts
+    .map(
+      (p, idx) => `<div class="rule-item">
+        <div style="display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap;">
+          <strong>${escapeHtml(String(p.platform || '').toUpperCase())} &middot; ${escapeHtml(
+        p.accountUsername || 'Account'
+      )} (${escapeHtml(p.commentCount || 0)} comments)</strong>
+          <div style="display:flex;gap:6px;">
+            ${
+              p.permalink
+                ? `<a class="link-btn" href="${escapeHtml(
+                    p.permalink
+                  )}" target="_blank" rel="noopener noreferrer">Open Post &#8599;</a>`
+                : ''
+            }
+            <button type="button" class="btn btn-secondary btn-sm view-comments-btn" data-post-idx="${idx}">
+              View Comments
+            </button>
+          </div>
+        </div>
+        <div class="muted" style="margin-top:4px;">${escapeHtml(
+          String(p.content || '').slice(0, 140)
+        )}</div>
+        <div id="post-comments-${idx}" class="muted" style="margin-top:6px;"></div>
+      </div>`
+    )
+    .join('');
+
+  els.commentedPostsBox.querySelectorAll('.view-comments-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const idx = Number(btn.dataset.postIdx);
+      const post = posts[idx];
+      const targetEl = document.getElementById(`post-comments-${idx}`);
+      if (!post || !targetEl) return;
+      btn.disabled = true;
+      btn.textContent = 'Loading...';
+      try {
+        const res = await fetch(
+          `/api/inbox/comments/${encodeURIComponent(post.id)}?accountId=${encodeURIComponent(
+            post.accountId
+          )}`
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to load comments');
+        const list = data.comments || [];
+        targetEl.innerHTML = list.length
+          ? list
+              .map(
+                (c) =>
+                  `<div style="margin-top:4px;padding:6px 8px;background:#fff;border-radius:6px;"><strong>${escapeHtml(
+                    c.authorName || c.from?.name || c.author?.name || 'User'
+                  )}:</strong> ${escapeHtml(c.text || c.message || c.content || '')}</div>`
+              )
+              .join('')
+          : '<em>No comments returned yet.</em>';
+      } catch (err) {
+        targetEl.textContent = err.message;
+      } finally {
+        btn.disabled = false;
+        btn.textContent = 'View Comments';
+      }
+    });
+  });
 }
 
 async function openConversation(conv) {
