@@ -337,7 +337,7 @@ async function loadInbox() {
           )}</div>
           <div class="muted" style="margin-top:4px;">Public Reply: "${escapeHtml(
             r.commentReply
-          )}" &middot; ${r.hasDm ? 'Has DM' : 'Public Reply Only (No DM)'}</div>
+          )}" &middot; ${r.hasDm ? 'Public Reply + DM' : 'Public Reply Only (No DM)'}</div>
         </div>`
       )
       .join('');

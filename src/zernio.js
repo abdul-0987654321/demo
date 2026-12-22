@@ -248,6 +248,7 @@ export async function createCommentAutomation({
   name,
   keywords,
   commentReply,
+  dmMessage = null,
 }) {
   return zernioFetch('/comment-automations', {
     method: 'POST',
@@ -259,6 +260,7 @@ export async function createCommentAutomation({
       keywords,
       matchMode: 'word',
       commentReply,
+      ...(dmMessage ? { dmMessage } : {}),
       isActive: true,
     }),
   });
@@ -315,7 +317,9 @@ export async function ensurePublicCommentRules() {
       ? {
           platform: 'facebook',
           accountId: fbAccountId,
-          name: 'Abdul Dev Facebook Public Reply',
+          name: 'Abdul Dev Facebook Reply',
+          // Zernio requires dmMessage on Facebook comment-automations alongside commentReply.
+          dmMessage: FIXED_REPLY_TEXT,
         }
       : null,
     liAccountId
@@ -323,16 +327,18 @@ export async function ensurePublicCommentRules() {
           platform: 'linkedin',
           accountId: liAccountId,
           name: 'Abdul Dev LinkedIn Public Reply',
+          dmMessage: null,
         }
       : null,
   ].filter(Boolean);
 
   for (const target of targets) {
+    const expectsDm = Boolean(target.dmMessage);
     const match = existing.find(
       (r) =>
         (r.accountId === target.accountId || r.platform === target.platform) &&
         r.status === 'active' &&
-        !r.hasDm &&
+        r.hasDm === expectsDm &&
         r.commentReply === FIXED_REPLY_TEXT
     );
 
@@ -345,21 +351,34 @@ export async function ensurePublicCommentRules() {
       continue;
     }
 
-    const created = await createCommentAutomation({
-      profileId,
-      accountId: target.accountId,
-      name: target.name,
-      keywords: COMMENT_TRIGGER_KEYWORDS,
-      commentReply: FIXED_REPLY_TEXT,
-    });
-    results.push({
-      platform: target.platform,
-      action: 'created',
-      rule: created?.automation || created?.data || created,
-    });
+    try {
+      const created = await createCommentAutomation({
+        profileId,
+        accountId: target.accountId,
+        name: target.name,
+        keywords: COMMENT_TRIGGER_KEYWORDS,
+        commentReply: FIXED_REPLY_TEXT,
+        dmMessage: target.dmMessage,
+      });
+      results.push({
+        platform: target.platform,
+        action: 'created',
+        rule: created?.automation || created?.data || created,
+      });
+    } catch (err) {
+      results.push({
+        platform: target.platform,
+        action: 'error',
+        error: err.message,
+      });
+    }
   }
 
   const activeRules = await listCommentAutomations(profileId).catch(() => existing);
+  const errors = results.filter((r) => r.action === 'error');
+  if (errors.length === targets.length) {
+    throw new Error(errors.map((e) => `${e.platform}: ${e.error}`).join(' | '));
+  }
   return { profileId, results, activeRules };
 }
 
