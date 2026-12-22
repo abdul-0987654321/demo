@@ -574,13 +574,17 @@ els.sweepDmsBtn.addEventListener('click', async () => {
     const res = await fetch('/api/inbox/auto-reply/sweep', { method: 'POST' });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || 'Sweep failed');
-    showToast(`Checked ${data.checked || 0} conversation(s), replied to ${data.replied || 0}.`);
+    showToast(
+      `Checked ${data.checked || 0} DM(s) (${data.replied || 0} replied) & ${
+        data.commentsChecked || 0
+      } LinkedIn post(s) (${data.commentsReplied || 0} replied).`
+    );
     await loadInbox();
   } catch (err) {
     showToast(err.message, true);
   } finally {
     els.sweepDmsBtn.disabled = false;
-    els.sweepDmsBtn.textContent = 'Check & Reply New DMs Now';
+    els.sweepDmsBtn.textContent = 'Check DMs & LinkedIn Comments Now';
   }
 });
 

@@ -323,6 +323,26 @@ export async function ensurePublicCommentRules() {
   }
 
   const results = [];
+
+  // Pause any legacy Zernio LinkedIn comment-automation rule so our 1-min server poller handles LinkedIn without double-replies.
+  const existingLiRules = existing.filter((r) => r.platform === 'linkedin');
+  for (const liRule of existingLiRules) {
+    if (liRule.id && liRule.status === 'active') {
+      try {
+        await updateCommentAutomation(liRule.id, { isActive: false });
+      } catch {
+        // Ignore if Zernio rejects pause; server poller still deduplicates via c.replies
+      }
+    }
+  }
+  if (liAccountId) {
+    results.push({
+      platform: 'linkedin',
+      action: 'server_poller_active',
+      accountId: liAccountId,
+    });
+  }
+
   const targets = [
     fbAccountId
       ? {
@@ -332,15 +352,6 @@ export async function ensurePublicCommentRules() {
           // Zernio requires dmMessage on Facebook comment-automations; 'always' ensures public reply posts even if DM is blocked.
           dmMessage: FIXED_REPLY_TEXT,
           publicReplyPolicy: 'always',
-        }
-      : null,
-    liAccountId
-      ? {
-          platform: 'linkedin',
-          accountId: liAccountId,
-          name: 'Abdul Dev LinkedIn Public Reply',
-          dmMessage: null,
-          publicReplyPolicy: null,
         }
       : null,
   ].filter(Boolean);
@@ -544,4 +555,34 @@ export async function getPostComments({ postId, accountId }) {
     { method: 'GET' }
   );
   return data?.comments || data?.data || (Array.isArray(data) ? data : []);
+}
+
+export async function replyToComment({
+  postId,
+  accountId,
+  commentId,
+  message,
+  mentionAuthor = true,
+}) {
+  const payload = {
+    accountId,
+    commentId,
+    message,
+    ...(mentionAuthor ? { mentionAuthor: true } : {}),
+  };
+
+  try {
+    return await zernioFetch(`/inbox/comments/${encodeURIComponent(postId)}`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+  } catch (err) {
+    if (mentionAuthor && /mention|invalid|bad request|unsupported/i.test(err.message)) {
+      return zernioFetch(`/inbox/comments/${encodeURIComponent(postId)}`, {
+        method: 'POST',
+        body: JSON.stringify({ accountId, commentId, message }),
+      });
+    }
+    throw err;
+  }
 }

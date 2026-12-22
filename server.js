@@ -23,6 +23,7 @@ import {
   listAllInboxConversations,
   listCommentAutomations,
   listCommentedPosts,
+  replyToComment,
   resolveConnectedTargets,
   sendInboxReply,
 } from './src/zernio.js';
@@ -200,6 +201,14 @@ app.post('/api/posts/sync', async (_req, res) => {
 });
 
 let dmSweepRunning = false;
+let liCommentSweepRunning = false;
+
+const LINKEDIN_KEYWORD_REGEX = new RegExp(
+  `\\b(${COMMENT_TRIGGER_KEYWORDS.map((k) =>
+    k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  ).join('|')})\\b`,
+  'i'
+);
 
 async function recordRepliedDmKey(key) {
   await saveState((cur) => {
@@ -210,6 +219,138 @@ async function recordRepliedDmKey(key) {
       repliedDmKeys: [...existing, key].slice(-200),
     };
   });
+}
+
+async function recordRepliedCommentKey(key) {
+  await saveState((cur) => {
+    const existing = Array.isArray(cur.repliedCommentKeys) ? cur.repliedCommentKeys : [];
+    if (existing.includes(key)) return cur;
+    return {
+      ...cur,
+      repliedCommentKeys: [...existing, key].slice(-300),
+    };
+  });
+}
+
+export async function runLinkedInCommentAutoReplySweep() {
+  if (liCommentSweepRunning || !process.env.ZERNIO_API_KEY?.trim()) {
+    return { postsChecked: 0, replied: 0 };
+  }
+  liCommentSweepRunning = true;
+  let postsChecked = 0;
+  let replied = 0;
+
+  try {
+    const [state, posts] = await Promise.all([getState(), listCommentedPosts()]);
+    const repliedSet = new Set(state.repliedCommentKeys || []);
+    const cutoffMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
+
+    const liPosts = (Array.isArray(posts) ? posts : [])
+      .filter((p) => {
+        if (String(p?.platform || '').toLowerCase() !== 'linkedin') return false;
+        if (!p.id || !p.accountId) return false;
+        const ts = p.createdTime ? new Date(p.createdTime).getTime() : Date.now();
+        return !Number.isFinite(ts) || ts >= cutoffMs;
+      })
+      .slice(0, 10);
+
+    for (const post of liPosts) {
+      postsChecked += 1;
+      let comments = [];
+      try {
+        comments = await getPostComments({ postId: post.id, accountId: post.accountId });
+      } catch (err) {
+        await appendLog('warn', `LinkedIn comment fetch failed for ${post.id}: ${err.message}`);
+        continue;
+      }
+      if (!Array.isArray(comments) || comments.length === 0) continue;
+
+      const authorAlreadyReplied = new Set();
+      for (const c of comments) {
+        const authorId = c.from?.id || null;
+        const hasOwnerReply =
+          Array.isArray(c.replies) &&
+          c.replies.some(
+            (rep) =>
+              rep.from?.isOwner === true ||
+              String(rep.message || rep.text || '').includes('abduldev.tech')
+          );
+        if (authorId && hasOwnerReply) {
+          authorAlreadyReplied.add(authorId);
+        }
+      }
+
+      // Inspect newest comments first so a user with older unanswered comments receives 1 clean reply on their latest comment.
+      const sorted = [...comments].sort((a, b) => {
+        const ta = new Date(a.createdTime || 0).getTime();
+        const tb = new Date(b.createdTime || 0).getTime();
+        return tb - ta;
+      });
+
+      for (const c of sorted) {
+        if (!c.id || c.from?.isOwner === true) continue;
+        const text = String(c.message || c.text || c.content || '');
+        if (!LINKEDIN_KEYWORD_REGEX.test(text)) continue;
+
+        const hasOwnerReply =
+          Array.isArray(c.replies) &&
+          c.replies.some(
+            (rep) =>
+              rep.from?.isOwner === true ||
+              String(rep.message || rep.text || '').includes('abduldev.tech')
+          );
+        if (hasOwnerReply) {
+          await recordRepliedCommentKey(`comment:${c.id}`);
+          continue;
+        }
+
+        const commentKey = `comment:${c.id}`;
+        const authorId = c.from?.id || null;
+        const postAuthorKey = authorId ? `postAuthor:${post.id}:${authorId}` : null;
+
+        if (
+          repliedSet.has(commentKey) ||
+          (authorId && authorAlreadyReplied.has(authorId)) ||
+          (postAuthorKey && repliedSet.has(postAuthorKey))
+        ) {
+          continue;
+        }
+
+        try {
+          await replyToComment({
+            postId: post.id,
+            accountId: post.accountId,
+            commentId: c.id,
+            message: FIXED_REPLY_TEXT,
+            mentionAuthor: true,
+          });
+          await recordRepliedCommentKey(commentKey);
+          repliedSet.add(commentKey);
+          if (postAuthorKey) {
+            await recordRepliedCommentKey(postAuthorKey);
+            repliedSet.add(postAuthorKey);
+          }
+          if (authorId) authorAlreadyReplied.add(authorId);
+          replied += 1;
+          await appendLog(
+            'info',
+            `Auto-replied to LinkedIn comment from ${c.from?.name || 'User'} ("${text.slice(0, 60)}")`
+          );
+        } catch (err) {
+          await appendLog(
+            'warn',
+            `LinkedIn comment reply failed for ${c.id}: ${err.message}`
+          );
+        }
+      }
+    }
+
+    return { postsChecked, replied };
+  } catch (err) {
+    return { postsChecked, replied, error: err.message };
+  } finally {
+    liCommentSweepRunning = false;
+  }
 }
 
 export async function runDmAutoReplySweep() {
@@ -302,7 +443,25 @@ app.get('/api/inbox', async (_req, res) => {
   await Promise.all([
     listCommentAutomations(targets.profileId)
       .then((rules) => {
-        result.rules = rules;
+        const filtered = (rules || []).filter(
+          (r) => !(r.platform === 'linkedin' && r.status !== 'active')
+        );
+        if (targets.liAccountId) {
+          filtered.push({
+            id: 'server-linkedin-poller',
+            name: 'Abdul Dev LinkedIn Auto-Reply (1-min Server Poller)',
+            platform: 'linkedin',
+            accountId: targets.liAccountId,
+            trigger: 'comment',
+            status: 'active',
+            keywords: COMMENT_TRIGGER_KEYWORDS,
+            commentReply: FIXED_REPLY_TEXT,
+            publicReplyPolicy: 'always',
+            hasDm: false,
+            stats: null,
+          });
+        }
+        result.rules = filtered;
       })
       .catch((err) => {
         result.rulesError = err.message;
@@ -377,8 +536,17 @@ app.post('/api/inbox/auto-reply/toggle', async (req, res) => {
 });
 
 app.post('/api/inbox/auto-reply/sweep', async (_req, res) => {
-  const result = await runDmAutoReplySweep();
-  res.json({ ok: true, ...result });
+  const [dmRes, liRes] = await Promise.all([
+    runDmAutoReplySweep(),
+    runLinkedInCommentAutoReplySweep(),
+  ]);
+  res.json({
+    ok: true,
+    ...dmRes,
+    commentsChecked: liRes.postsChecked,
+    commentsReplied: liRes.replied,
+    commentsError: liRes.error || null,
+  });
 });
 
 app.post('/api/comments/setup', async (_req, res) => {
@@ -513,12 +681,12 @@ function startSelfKeepAlive() {
 
 function startDmPollingLoop() {
   const intervalMs = 60 * 1000;
-  setTimeout(() => {
+  const runSweeps = () => {
     runDmAutoReplySweep().catch(() => {});
-  }, 5000).unref();
-  setInterval(() => {
-    runDmAutoReplySweep().catch(() => {});
-  }, intervalMs).unref();
+    runLinkedInCommentAutoReplySweep().catch(() => {});
+  };
+  setTimeout(runSweeps, 5000).unref();
+  setInterval(runSweeps, intervalMs).unref();
 }
 
 export async function startServer() {

@@ -5,6 +5,7 @@ const DEFAULT_STATE = {
   autoPostingEnabled: true,
   dmAutoReplyEnabled: true,
   repliedDmKeys: [],
+  repliedCommentKeys: [],
   activeMonth: null,
   daysInMonth: 28,
   cycleNumber: 1,
