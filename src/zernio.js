@@ -249,6 +249,7 @@ export async function createCommentAutomation({
   keywords,
   commentReply,
   dmMessage = null,
+  publicReplyPolicy = null,
 }) {
   return zernioFetch('/comment-automations', {
     method: 'POST',
@@ -260,9 +261,18 @@ export async function createCommentAutomation({
       keywords,
       matchMode: 'word',
       commentReply,
-      ...(dmMessage ? { dmMessage } : {}),
+      ...(dmMessage
+        ? { dmMessage, publicReplyPolicy: publicReplyPolicy || 'always' }
+        : {}),
       isActive: true,
     }),
+  });
+}
+
+export async function updateCommentAutomation(automationId, patch) {
+  return zernioFetch(`/comment-automations/${encodeURIComponent(automationId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(patch),
   });
 }
 
@@ -283,6 +293,7 @@ export async function listCommentAutomations(profileId = null) {
     status: r.status || (r.isActive === false ? 'paused' : 'active'),
     keywords: Array.isArray(r.keywords) ? r.keywords : [],
     commentReply: r.commentReply || '',
+    publicReplyPolicy: r.publicReplyPolicy || null,
     hasDm: Boolean(r.dmMessage || (Array.isArray(r.dmMessageVariations) && r.dmMessageVariations.length)),
     stats: r.stats || null,
   }));
@@ -318,8 +329,9 @@ export async function ensurePublicCommentRules() {
           platform: 'facebook',
           accountId: fbAccountId,
           name: 'Abdul Dev Facebook Reply',
-          // Zernio requires dmMessage on Facebook comment-automations alongside commentReply.
+          // Zernio requires dmMessage on Facebook comment-automations; 'always' ensures public reply posts even if DM is blocked.
           dmMessage: FIXED_REPLY_TEXT,
+          publicReplyPolicy: 'always',
         }
       : null,
     liAccountId
@@ -328,27 +340,57 @@ export async function ensurePublicCommentRules() {
           accountId: liAccountId,
           name: 'Abdul Dev LinkedIn Public Reply',
           dmMessage: null,
+          publicReplyPolicy: null,
         }
       : null,
   ].filter(Boolean);
 
   for (const target of targets) {
     const expectsDm = Boolean(target.dmMessage);
-    const match = existing.find(
+    const sameAccountRules = existing.filter(
+      (r) => r.accountId === target.accountId || r.platform === target.platform
+    );
+    const exactMatch = sameAccountRules.find(
       (r) =>
-        (r.accountId === target.accountId || r.platform === target.platform) &&
         r.status === 'active' &&
         r.hasDm === expectsDm &&
-        r.commentReply === FIXED_REPLY_TEXT
+        r.commentReply === FIXED_REPLY_TEXT &&
+        (!target.publicReplyPolicy || r.publicReplyPolicy === target.publicReplyPolicy)
     );
 
-    if (match) {
+    if (exactMatch) {
       results.push({
         platform: target.platform,
         action: 'already_active',
-        ruleId: match.id,
+        ruleId: exactMatch.id,
       });
       continue;
+    }
+
+    const reusable = sameAccountRules[0];
+    if (reusable?.id && reusable.hasDm === expectsDm) {
+      try {
+        const updated = await updateCommentAutomation(reusable.id, {
+          isActive: true,
+          keywords: COMMENT_TRIGGER_KEYWORDS,
+          commentReply: FIXED_REPLY_TEXT,
+          ...(target.dmMessage
+            ? {
+                dmMessage: target.dmMessage,
+                publicReplyPolicy: target.publicReplyPolicy,
+              }
+            : {}),
+        });
+        results.push({
+          platform: target.platform,
+          action: 'updated',
+          ruleId: reusable.id,
+          rule: updated?.automation || updated?.data || updated,
+        });
+        continue;
+      } catch {
+        // Fall through to create a fresh rule if PATCH is rejected
+      }
     }
 
     try {
@@ -359,6 +401,7 @@ export async function ensurePublicCommentRules() {
         keywords: COMMENT_TRIGGER_KEYWORDS,
         commentReply: FIXED_REPLY_TEXT,
         dmMessage: target.dmMessage,
+        publicReplyPolicy: target.publicReplyPolicy,
       });
       results.push({
         platform: target.platform,
@@ -380,6 +423,24 @@ export async function ensurePublicCommentRules() {
     throw new Error(errors.map((e) => `${e.platform}: ${e.error}`).join(' | '));
   }
   return { profileId, results, activeRules };
+}
+
+function normalizeMessageDirection(rawDirection, item = {}) {
+  const dir = String(rawDirection || '').toLowerCase();
+  if (
+    dir === 'outbound' ||
+    dir === 'outgoing' ||
+    dir === 'page' ||
+    item.isFromMe ||
+    item.isOutbound ||
+    item.sender?.isOwner
+  ) {
+    return 'outbound';
+  }
+  if (dir === 'inbound' || dir === 'incoming') {
+    return 'inbound';
+  }
+  return null;
 }
 
 export async function listInboxConversations({ folder = 'inbox', status = 'active' } = {}) {
@@ -405,10 +466,10 @@ export async function listInboxConversations({ folder = 'inbox', status = 'activ
       typeof c.lastMessage === 'string'
         ? c.lastMessage
         : c.lastMessage?.text || c.lastMessage?.message || c.snippet || '',
-    lastDirection:
-      c.lastMessage?.direction ||
-      c.lastMessage?.senderType ||
-      (c.lastMessage?.isFromMe ? 'outbound' : null),
+    lastDirection: normalizeMessageDirection(
+      c.lastMessage?.direction || c.lastMessage?.senderType,
+      c.lastMessage || {}
+    ),
     unreadCount: Number(c.unreadCount || 0),
     updatedAt: c.updatedAt || c.lastMessageAt || c.createdAt || null,
     folder: c.folder || folder,
@@ -444,10 +505,9 @@ export async function getInboxMessages(conversationId) {
     id: m.id || m._id || m.messageId,
     text: m.text || m.message || m.content || '',
     direction:
-      m.direction ||
-      (m.isFromMe || m.isOutbound || m.senderType === 'page' ? 'outbound' : 'inbound'),
-    senderName: m.senderName || m.from?.name || null,
-    createdAt: m.createdAt || m.timestamp || null,
+      normalizeMessageDirection(m.direction || m.senderType, m) || 'inbound',
+    senderName: m.senderName || m.sender?.name || m.from?.name || null,
+    createdAt: m.createdAt || m.sentAt || m.timestamp || null,
   }));
 }
 

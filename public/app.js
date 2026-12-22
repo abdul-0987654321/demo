@@ -338,7 +338,13 @@ async function loadInbox() {
           )}</div>
           <div class="muted" style="margin-top:4px;">Public Reply: "${escapeHtml(
             r.commentReply
-          )}" &middot; ${r.hasDm ? 'Public Reply + DM' : 'Public Reply Only (No DM)'}</div>
+          )}" &middot; ${r.hasDm ? 'Public Reply + DM' : 'Public Reply Only (No DM)'}${
+          r.publicReplyPolicy ? ` (${escapeHtml(r.publicReplyPolicy)})` : ''
+        }${
+          r.stats && typeof r.stats.triggered === 'number'
+            ? ` &middot; Triggered: ${escapeHtml(r.stats.triggered)}`
+            : ''
+        }</div>
         </div>`
       )
       .join('');
@@ -445,12 +451,26 @@ function renderCommentedPosts(posts, errMsg) {
         const list = data.comments || [];
         targetEl.innerHTML = list.length
           ? list
-              .map(
-                (c) =>
-                  `<div style="margin-top:4px;padding:6px 8px;background:#fff;border-radius:6px;"><strong>${escapeHtml(
-                    c.authorName || c.from?.name || c.author?.name || 'User'
-                  )}:</strong> ${escapeHtml(c.text || c.message || c.content || '')}</div>`
-              )
+              .map((c) => {
+                const repliesHtml =
+                  Array.isArray(c.replies) && c.replies.length
+                    ? c.replies
+                        .map(
+                          (rep) =>
+                            `<div style="margin-top:4px;margin-left:14px;padding:5px 8px;background:#e1f5ee;border-left:3px solid #04342c;border-radius:4px;"><strong>${escapeHtml(
+                              rep.authorName || rep.from?.name || 'Reply'
+                            )}:</strong> ${escapeHtml(
+                              rep.text || rep.message || rep.content || ''
+                            )}</div>`
+                        )
+                        .join('')
+                    : '';
+                return `<div style="margin-top:4px;padding:6px 8px;background:#fff;border-radius:6px;"><strong>${escapeHtml(
+                  c.authorName || c.from?.name || c.author?.name || 'User'
+                )}:</strong> ${escapeHtml(
+                  c.text || c.message || c.content || ''
+                )}${repliesHtml}</div>`;
+              })
               .join('')
           : '<em>No comments returned yet.</em>';
       } catch (err) {

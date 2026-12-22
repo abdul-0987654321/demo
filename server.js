@@ -407,12 +407,20 @@ app.post('/api/webhooks/zernio', (req, res) => {
     const payload = req.body?.data || req.body || {};
     const conversationId =
       payload.conversationId || payload.conversation?.id || payload.conversation?._id;
-    const accountId = payload.accountId || payload.conversation?.accountId;
+    const accountId =
+      payload.accountId ||
+      payload.account?.accountId ||
+      payload.account?.id ||
+      payload.conversation?.accountId;
     const messageId = payload.messageId || payload.message?.id || payload.id;
+    const rawDir = String(
+      payload.direction || payload.message?.direction || ''
+    ).toLowerCase();
     const isFromMe = Boolean(
       payload.isFromMe ||
-        payload.direction === 'outbound' ||
-        payload.message?.direction === 'outbound'
+        payload.message?.sender?.isOwner ||
+        rawDir === 'outbound' ||
+        rawDir === 'outgoing'
     );
 
     if (!conversationId || !accountId || isFromMe) return;
@@ -504,7 +512,10 @@ function startSelfKeepAlive() {
 }
 
 function startDmPollingLoop() {
-  const intervalMs = 2 * 60 * 1000;
+  const intervalMs = 60 * 1000;
+  setTimeout(() => {
+    runDmAutoReplySweep().catch(() => {});
+  }, 5000).unref();
   setInterval(() => {
     runDmAutoReplySweep().catch(() => {});
   }, intervalMs).unref();
@@ -516,6 +527,18 @@ export async function startServer() {
   startCronJobs();
   startSelfKeepAlive();
   startDmPollingLoop();
+
+  if (process.env.ZERNIO_API_KEY?.trim()) {
+    ensurePublicCommentRules()
+      .then((res) => {
+        appendLog('info', 'Auto-verified FB & LinkedIn comment rules on startup.', {
+          results: res.results?.map((r) => ({ platform: r.platform, action: r.action })),
+        }).catch(() => {});
+      })
+      .catch((err) => {
+        appendLog('warn', `Startup comment rule check skipped: ${err.message}`).catch(() => {});
+      });
+  }
 
   return app.listen(PORT, () => {
     const dbNote = isSheetConnected()
