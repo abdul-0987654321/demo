@@ -30,10 +30,10 @@ export const TOPICS = [
   {
     index: 5,
     type: 'clip',
-    title: 'Demo 1 — WhatsApp bot & admin dashboard',
-    clipPath: 'clips/clip-1.mp4',
+    title: 'Demo 1 — WhatsApp order bot & quick item list',
+    clipPath: 'clips/whatsapp_order_bot_premium.mp4',
     ctaKeyword: 'BOT',
-    angleHint: 'Real screen recording showing automated WhatsApp replies and leads appearing on the admin dashboard.',
+    angleHint: 'Real screen recording showing customers picking items from a clean WhatsApp list and capturing orders automatically.',
   },
   {
     index: 6,
@@ -82,10 +82,10 @@ export const TOPICS = [
   {
     index: 12,
     type: 'clip',
-    title: 'Demo 2 — Social media posting automation',
-    clipPath: 'clips/clip-2.mp4',
+    title: 'Demo 2 — Automated social media posting system',
+    clipPath: 'clips/auto_posting_premium.mp4',
     ctaKeyword: 'POST',
-    angleHint: 'Real screen recording showing the social media posting automation studio creating and publishing content.',
+    angleHint: 'Real screen recording showing how typing three words automatically creates and schedules daily social posts.',
   },
   {
     index: 13,
@@ -133,10 +133,10 @@ export const TOPICS = [
   {
     index: 19,
     type: 'clip',
-    title: 'Demo 3 — WhatsApp restaurant ordering bot & live dashboard',
-    clipPath: 'clips/clip-3.mp4',
+    title: 'Demo 3 — Restaurant WhatsApp ordering bot & full menu',
+    clipPath: 'clips/restaurant_order_bot_premium.mp4',
     ctaKeyword: 'BOT',
-    angleHint: 'Real screen recording of a restaurant WhatsApp ordering bot taking orders and updating the live dashboard.',
+    angleHint: 'Real screen recording showing a restaurant WhatsApp bot displaying the full menu and taking orders automatically.',
   },
   {
     index: 20,

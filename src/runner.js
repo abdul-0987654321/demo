@@ -6,6 +6,7 @@ import {
   getCurrentUtcYearMonth,
   getDaysInMonth,
   getNextYearMonth,
+  syncLockedClipsInTopics,
 } from './topicGenerator.js';
 import { generatePostCopy } from './copywriter.js';
 import { renderCarouselSlides } from './renderer.js';
@@ -73,6 +74,10 @@ export async function ensureActiveMonthTopics({ mock = false } = {}) {
     state.activeMonth === targetMonth &&
     state.daysInMonth === expectedDays
   ) {
+    const synced = syncLockedClipsInTopics(state.activeTopics);
+    if (synced.changed) {
+      return saveState({ activeTopics: synced.topics });
+    }
     return state;
   }
 

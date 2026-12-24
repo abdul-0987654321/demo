@@ -158,7 +158,10 @@ app.post('/api/run/live-test', async (_req, res) => {
   }
 });
 
-app.post('/api/posts/sync', async (_req, res) => {
+async function syncPendingHistoryPosts() {
+  if (!process.env.ZERNIO_API_KEY?.trim()) {
+    return { updatedCount: 0, errors: [] };
+  }
   const history = await getHistory(20);
   let updatedCount = 0;
   const errors = [];
@@ -189,7 +192,7 @@ app.post('/api/posts/sync', async (_req, res) => {
         facebookUrl: latest.facebookUrl || cur.facebookUrl,
         linkedinUrl: latest.linkedinUrl || cur.linkedinUrl,
         status: nextStatus,
-        error: errMsgs.join(' | ') || cur.error || null,
+        error: nextStatus === 'published' ? null : errMsgs.join(' | ') || cur.error || null,
       }));
       updatedCount += 1;
     } catch (err) {
@@ -197,11 +200,19 @@ app.post('/api/posts/sync', async (_req, res) => {
     }
   }
 
+  return { updatedCount, errors };
+}
+
+app.post('/api/posts/sync', async (_req, res) => {
+  const { updatedCount, errors } = await syncPendingHistoryPosts();
   res.json({ ok: true, updatedCount, errors });
 });
 
 let dmSweepRunning = false;
 let liCommentSweepRunning = false;
+let lastCommentFetchWarnAt = 0;
+const lastLiCheckedAtByPost = new Map();
+const lastLiCommentCountByPost = new Map();
 
 const LINKEDIN_KEYWORD_REGEX = new RegExp(
   `\\b(${COMMENT_TRIGGER_KEYWORDS.map((k) =>
@@ -243,24 +254,42 @@ export async function runLinkedInCommentAutoReplySweep() {
   try {
     const [state, posts] = await Promise.all([getState(), listCommentedPosts()]);
     const repliedSet = new Set(state.repliedCommentKeys || []);
-    const cutoffMs = Date.now() - 14 * 24 * 60 * 60 * 1000;
+    const nowMs = Date.now();
+    const recentCutoffMs = nowMs - 48 * 60 * 60 * 1000;
+    const olderCutoffMs = nowMs - 7 * 24 * 60 * 60 * 1000;
 
     const liPosts = (Array.isArray(posts) ? posts : [])
+      .filter((p) => String(p?.platform || '').toLowerCase() === 'linkedin' && p.id && p.accountId)
+      .sort((a, b) => new Date(b.createdTime || 0).getTime() - new Date(a.createdTime || 0).getTime())
       .filter((p) => {
-        if (String(p?.platform || '').toLowerCase() !== 'linkedin') return false;
-        if (!p.id || !p.accountId) return false;
-        const ts = p.createdTime ? new Date(p.createdTime).getTime() : Date.now();
-        return !Number.isFinite(ts) || ts >= cutoffMs;
+        const ts = p.createdTime ? new Date(p.createdTime).getTime() : nowMs;
+        if (Number.isFinite(ts) && ts < olderCutoffMs) return false;
+        if (!Number.isFinite(ts) || ts >= recentCutoffMs) return true;
+
+        const count = Number(p.commentCount || 0);
+        if (count <= 0) return false;
+        const prevCount = lastLiCommentCountByPost.get(p.id);
+        const lastChecked = lastLiCheckedAtByPost.get(p.id) || 0;
+        return prevCount !== count || nowMs - lastChecked >= 15 * 60 * 1000;
       })
-      .slice(0, 10);
+      .slice(0, 3);
 
     for (const post of liPosts) {
       postsChecked += 1;
+      lastLiCheckedAtByPost.set(post.id, nowMs);
+      lastLiCommentCountByPost.set(post.id, Number(post.commentCount || 0));
       let comments = [];
       try {
         comments = await getPostComments({ postId: post.id, accountId: post.accountId });
+        lastCommentFetchWarnAt = 0;
       } catch (err) {
-        await appendLog('warn', `LinkedIn comment fetch failed for ${post.id}: ${err.message}`);
+        if (nowMs - lastCommentFetchWarnAt >= 15 * 60 * 1000) {
+          lastCommentFetchWarnAt = nowMs;
+          await appendLog(
+            'warn',
+            `LinkedIn comments temporarily unavailable (${err.message}); retrying quietly.`
+          );
+        }
         continue;
       }
       if (!Array.isArray(comments) || comments.length === 0) continue;
@@ -449,7 +478,7 @@ app.get('/api/inbox', async (_req, res) => {
         if (targets.liAccountId) {
           filtered.push({
             id: 'server-linkedin-poller',
-            name: 'Abdul Dev LinkedIn Auto-Reply (1-min Server Poller)',
+            name: 'Abdul Dev LinkedIn Auto-Reply (3-min Smart Poller)',
             platform: 'linkedin',
             accountId: targets.liAccountId,
             trigger: 'comment',
@@ -680,13 +709,27 @@ function startSelfKeepAlive() {
 }
 
 function startDmPollingLoop() {
-  const intervalMs = 60 * 1000;
-  const runSweeps = () => {
+  const dmIntervalMs = 60 * 1000;
+  const liIntervalMs = 3 * 60 * 1000;
+  const syncIntervalMs = 10 * 60 * 1000;
+
+  setTimeout(() => {
     runDmAutoReplySweep().catch(() => {});
     runLinkedInCommentAutoReplySweep().catch(() => {});
-  };
-  setTimeout(runSweeps, 5000).unref();
-  setInterval(runSweeps, intervalMs).unref();
+    syncPendingHistoryPosts().catch(() => {});
+  }, 5000).unref();
+
+  setInterval(() => {
+    runDmAutoReplySweep().catch(() => {});
+  }, dmIntervalMs).unref();
+
+  setInterval(() => {
+    runLinkedInCommentAutoReplySweep().catch(() => {});
+  }, liIntervalMs).unref();
+
+  setInterval(() => {
+    syncPendingHistoryPosts().catch(() => {});
+  }, syncIntervalMs).unref();
 }
 
 export async function startServer() {

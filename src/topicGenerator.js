@@ -135,32 +135,66 @@ const EXTRA_CYCLE1_CAROUSELS = [
   },
 ];
 
-const LOCKED_CLIP_SLOTS = [
+export const LOCKED_CLIP_SLOTS = [
   {
     slotIndex: 5,
-    title: 'Demo 1 — WhatsApp bot & admin dashboard',
-    clipPath: 'clips/clip-1.mp4',
+    title: 'Demo 1 — WhatsApp order bot & quick item list',
+    clipPath: 'clips/whatsapp_order_bot_premium.mp4',
     ctaKeyword: 'BOT',
     angleHint:
-      'Real screen recording showing automated WhatsApp replies and leads appearing on the admin dashboard.',
+      'Real screen recording showing customers picking items from a clean WhatsApp list and capturing orders automatically.',
   },
   {
     slotIndex: 15,
-    title: 'Demo 2 — Social media posting automation',
-    clipPath: 'clips/clip-2.mp4',
+    title: 'Demo 2 — Automated social media posting system',
+    clipPath: 'clips/auto_posting_premium.mp4',
     ctaKeyword: 'POST',
     angleHint:
-      'Real screen recording showing the social media posting automation studio creating and publishing content.',
+      'Real screen recording showing how typing three words automatically creates and schedules daily social posts.',
   },
   {
     slotIndex: 25,
-    title: 'Demo 3 — WhatsApp restaurant ordering bot & live dashboard',
-    clipPath: 'clips/clip-3.mp4',
+    title: 'Demo 3 — Restaurant WhatsApp ordering bot & full menu',
+    clipPath: 'clips/restaurant_order_bot_premium.mp4',
     ctaKeyword: 'BOT',
     angleHint:
-      'Real screen recording of a restaurant WhatsApp ordering bot taking orders and updating the live dashboard.',
+      'Real screen recording showing a restaurant WhatsApp bot displaying the full menu and taking orders automatically.',
   },
 ];
+
+export function syncLockedClipsInTopics(topics) {
+  if (!Array.isArray(topics) || topics.length === 0) {
+    return { topics, changed: false };
+  }
+  const clipBySlot = new Map(LOCKED_CLIP_SLOTS.map((c) => [c.slotIndex, c]));
+  let changed = false;
+
+  const updated = topics.map((t) => {
+    const locked = clipBySlot.get(t.index);
+    if (!locked) return t;
+    if (
+      t.type === 'clip' &&
+      t.clipPath === locked.clipPath &&
+      t.title === locked.title &&
+      t.ctaKeyword === locked.ctaKeyword &&
+      t.angleHint === locked.angleHint
+    ) {
+      return t;
+    }
+    changed = true;
+    return {
+      ...t,
+      type: 'clip',
+      title: locked.title,
+      clipPath: locked.clipPath,
+      ctaKeyword: locked.ctaKeyword,
+      showPricing: false,
+      angleHint: locked.angleHint,
+    };
+  });
+
+  return { topics: updated, changed };
+}
 
 export function getCurrentUtcYearMonth(date = new Date()) {
   const y = date.getUTCFullYear();
