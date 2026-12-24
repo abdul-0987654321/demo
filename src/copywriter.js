@@ -34,7 +34,7 @@ STRICT RULES (NEVER VIOLATE):
      Slide 3 label: "WHAT IT COSTS" (lost inquiries, missed orders, wasted time — ZERO invented stats or percentages)
      Slide 4 label: "THE FIX" (how the WhatsApp bot / ordering bot / automation / website solves it clearly)
      Slide 5 label: "NEXT STEP" (exact headline "Message me BOT for a demo" OR "Message me POST for a demo" when about posting automation, plus clean supporting line mentioning open pricing & abduldev.tech)
-7. Caption: concise, human, strong hook + 2-3 short lines + clear CTA directing people to https://abduldev.tech or commenting BOT / POST.
+7. Caption: concise, human, strong hook + 2-3 short lines + clear CTA asking people to comment BOT (or POST for posting automation) below for the demo link. NEVER include any URLs, links, or domains (no http://, https://, www., or abduldev.tech) inside the caption — the link is posted separately in the first comment.
 8. Hashtags: EXACTLY 5 relevant English hashtags (lowercase, no spaces, starting with #).
 
 Return ONLY valid JSON matching:
@@ -50,6 +50,19 @@ Return ONLY valid JSON matching:
   "caption": "...",
   "hashtags": ["#tag1", "#tag2", "#tag3", "#tag4", "#tag5"]
 }`;
+
+function stripExternalUrls(text) {
+  return String(text || '')
+    .replace(/https?:\/\/[^\s)]+/gi, '')
+    .replace(/\bwww\.[^\s)]+/gi, '')
+    .replace(/\babduldev\.tech(?:\/[^\s)]*)?/gi, '')
+    .replace(/\s+(?:or\s+visit|or\s+check\s+out|or\s+check|visit|at)\s*(?=[.!?,\n]|$)/gi, '')
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/ *\n */g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .replace(/\s+([.,!?])/g, '$1')
+    .trim();
+}
 
 function normalizeHashtags(rawTags) {
   const cleaned = (Array.isArray(rawTags) ? rawTags : [])
@@ -151,22 +164,23 @@ export function buildMockContent(topic, cycleNumber = 1) {
     },
   ];
 
-  const caption =
+  const rawCaption =
     topic.type === 'clip'
       ? [
           `${topic.title} — watch the real screen recording in action.`,
           '',
           'Built with 6 years of practical automation experience for busy small businesses.',
-          `Comment ${keyword} below or visit https://abduldev.tech to see live demos.`,
+          `Comment ${keyword} below for the demo link.`,
         ].join('\n')
       : [
           `${topic.title} — here is how small businesses fix it without hiring extra staff.`,
           '',
           'Built with 6 years of practical automation experience and real screen-recorded demos.',
           showPricing
-            ? `Comment ${keyword} below or check https://abduldev.tech for open pricing and live demos.`
-            : `Comment ${keyword} below or visit https://abduldev.tech to see live demos.`,
+            ? `Open pricing starts from $150 setup. Comment ${keyword} below for the demo link.`
+            : `Comment ${keyword} below for the demo link.`,
         ].join('\n');
+  const caption = stripExternalUrls(rawCaption);
 
   const hashtags = isPost
     ? ['#socialautomation', '#smallbusiness', '#ukbusiness', '#dubaibusiness', '#aiautomation']
@@ -209,10 +223,12 @@ export async function generatePostCopy({
 
   const showPricing = topic.type !== 'clip' && Boolean(topic.showPricing);
   const pricingRule = showPricing
-    ? 'PRICING ALLOWED FOR THIS POST: Include open USD pricing cleanly in Slide 4/5 and caption (WhatsApp chatbot $150, Ordering bot $300, Website $150, $20/month per platform).'
-    : 'NO DOLLAR PRICES FOR THIS POST: Do NOT mention any dollar prices ($150, $300, $20/mo) in the slides or caption. Keep CTA focused on https://abduldev.tech or commenting ' +
+    ? 'PRICING ALLOWED FOR THIS POST: Include open USD pricing cleanly in Slide 4/5 and caption (WhatsApp chatbot $150, Ordering bot $300, Website $150, $20/month per platform). Do NOT put any URL in the caption; end with "Comment ' +
       topic.ctaKeyword +
-      '.';
+      ' below for the demo link."'
+    : 'NO DOLLAR PRICES FOR THIS POST: Do NOT mention any dollar prices ($150, $300, $20/mo) in the slides or caption. Do NOT put any URL in the caption; end with "Comment ' +
+      topic.ctaKeyword +
+      ' below for the demo link."';
 
   const userPrompt = [
     `Topic #${topic.index} (${topic.type.toUpperCase()}): ${topic.title}`,
@@ -225,10 +241,10 @@ export async function generatePostCopy({
     topic.type === 'clip'
       ? [
           'This post accompanies a real screen-recording demo video clip.',
-          `Write a crisp, human caption describing what viewers see in the demo video, and direct readers to https://abduldev.tech or commenting ${topic.ctaKeyword}.`,
+          `Write a crisp, human caption (NO URLs/links) describing what viewers see in the demo video, and ask readers to comment ${topic.ctaKeyword} below for the demo link.`,
           'Still include the 5-slide JSON array (used only as fallback if the MP4 clip is missing).',
         ].join(' ')
-      : 'Generate fresh, sharp, mobile-friendly 5-slide carousel copy plus caption and 5 hashtags.',
+      : 'Generate fresh, sharp, mobile-friendly 5-slide carousel copy plus link-free caption and 5 hashtags.',
   ].join('\n');
 
   const completion = await client.chat.completions.create({
@@ -250,11 +266,9 @@ export async function generatePostCopy({
   const parsed = JSON.parse(raw);
   const slides = normalizeSlides(parsed.slides, topic.ctaKeyword, showPricing);
   const hashtags = normalizeHashtags(parsed.hashtags);
-  const caption = String(parsed.caption || '').trim();
-
-  if (!caption) {
-    throw new Error('OpenAI response missing caption.');
-  }
+  const rawCaption = stripExternalUrls(parsed.caption || '');
+  const fallbackKeyword = topic.ctaKeyword === 'POST' ? 'POST' : 'BOT';
+  const caption = rawCaption || `Comment ${fallbackKeyword} below for the demo link.`;
 
   return {
     angle: String(parsed.angle || `Cycle ${cycleNumber}: ${topic.title}`).trim(),

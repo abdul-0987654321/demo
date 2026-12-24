@@ -11,6 +11,7 @@ import {
 import { generatePostCopy } from './copywriter.js';
 import { renderCarouselSlides } from './renderer.js';
 import {
+  addFirstComment,
   publishPost,
   resolveConnectedTargets,
   uploadLocalMediaToZernio,
@@ -261,13 +262,13 @@ export async function runAutomationSlot({
       report.linkedinUrl = zernioRes.linkedinUrl;
       report.zernioPostId = zernioRes.zernioPostId;
 
-      const errMessages = (zernioRes.platformErrors || []).map(
-        (e) => `${e.platform}: ${e.error || e.status}`
-      );
-      if (zernioRes.status === 'failed') {
+      const errMessages = (zernioRes.platformErrors || [])
+        .filter((e) => !e.url && e.status !== 'published')
+        .map((e) => `${e.platform}: ${e.error || e.status}`);
+      if (zernioRes.status === 'failed' && !zernioRes.facebookUrl && !zernioRes.linkedinUrl) {
         report.status = 'error';
         report.error = errMessages.join(' | ') || 'Zernio reported post status as failed.';
-      } else if (zernioRes.status === 'partial' || errMessages.length > 0) {
+      } else if (errMessages.length > 0 || zernioRes.status === 'partial') {
         report.status = 'partial';
         report.error = errMessages.join(' | ') || 'One platform did not finish publishing.';
       } else {
@@ -284,6 +285,48 @@ export async function runAutomationSlot({
           ...(report.error ? { error: report.error } : {}),
         }
       );
+
+      // Post automatic First Comment with external URL (wrapped safely so a comment error never fails the post)
+      const isPricingPost = topic.type !== 'clip' && Boolean(topic.showPricing);
+      const firstCommentText = isPricingPost
+        ? 'Live demos & open pricing (from $150 setup + $20/mo per platform): https://abduldev.tech'
+        : 'Watch live demos & get in touch: https://abduldev.tech';
+
+      const commentTargets = [
+        fbAccountId && (zernioRes.facebookUrl || zernioRes.facebookPostId)
+          ? {
+              label: 'Facebook',
+              accountId: fbAccountId,
+              postId: zernioRes.facebookPostId || zernioRes.zernioPostId,
+            }
+          : null,
+        liAccountId && (zernioRes.linkedinUrl || zernioRes.linkedinPostId)
+          ? {
+              label: 'LinkedIn',
+              accountId: liAccountId,
+              postId: zernioRes.linkedinPostId || zernioRes.zernioPostId,
+            }
+          : null,
+      ].filter((t) => t && t.postId);
+
+      for (const ct of commentTargets) {
+        try {
+          await addFirstComment({
+            postId: ct.postId,
+            accountId: ct.accountId,
+            message: firstCommentText,
+          });
+          await appendLog(
+            'info',
+            `Posted automatic First Comment on ${ct.label} for Topic #${topic.index}.`
+          );
+        } catch (commentErr) {
+          await appendLog(
+            'warn',
+            `First Comment skipped on ${ct.label} for Topic #${topic.index}: ${commentErr.message}`
+          );
+        }
+      }
     }
 
     if (advanceState) {

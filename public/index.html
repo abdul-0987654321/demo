@@ -32,6 +32,7 @@
       <nav class="tab-bar" aria-label="Dashboard sections">
         <button id="tab-overview-btn" type="button" class="tab-btn active">Overview</button>
         <button id="tab-inbox-btn" type="button" class="tab-btn">Inbox &amp; Auto-Replies</button>
+        <button id="tab-radar-btn" type="button" class="tab-btn">Daily Growth Radar</button>
       </nav>
 
       <div id="toast-box" class="toast hidden" role="alert"></div>
@@ -187,6 +188,101 @@
             </div>
           </div>
           <div id="commented-posts-box" class="rules-list">Loading post comments...</div>
+        </section>
+      </div>
+
+      <!-- Daily Growth Radar View -->
+      <div id="radar-view" class="hidden">
+        <section class="card">
+          <div class="section-header">
+            <div>
+              <h2>Daily Growth Radar (5 min/day)</h2>
+              <p class="muted">
+                100% account-safe manual outreach shortcuts &mdash; zero scraping, zero automated DMs or connection requests.
+              </p>
+            </div>
+            <span id="radar-date-badge" class="pill pill-live">UTC Today</span>
+          </div>
+
+          <div class="checklist-card">
+            <div class="checklist-header">
+              <strong>Today&rsquo;s 5-Minute Checklist</strong>
+              <span id="radar-progress-text" class="muted">0 / 3 done today</span>
+            </div>
+            <div id="radar-checklist" class="checklist-items"></div>
+          </div>
+        </section>
+
+        <section class="radar-grid">
+          <article class="card">
+            <div class="card-label">GROUP A &middot; LINKEDIN PEOPLE SEARCH (UK / UAE)</div>
+            <h2>1-Click Decision Makers</h2>
+            <p class="muted" style="margin-bottom:12px;">Open in LinkedIn, send 10&ndash;15 natural connection notes.</p>
+            <div class="radar-links">
+              <a class="radar-link" href="https://www.linkedin.com/search/results/people/?keywords=restaurant%20owner%20London" target="_blank" rel="noopener noreferrer">
+                <span>London Restaurant Owners</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.linkedin.com/search/results/people/?keywords=clinic%20director%20Dubai" target="_blank" rel="noopener noreferrer">
+                <span>Dubai Clinic Directors</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.linkedin.com/search/results/people/?keywords=ecommerce%20founder%20UK" target="_blank" rel="noopener noreferrer">
+                <span>UK Ecommerce Founders</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.linkedin.com/search/results/people/?keywords=real%20estate%20Dubai" target="_blank" rel="noopener noreferrer">
+                <span>Dubai Real Estate Agents</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.linkedin.com/search/results/people/?keywords=salon%20OR%20gym%20owner%20UK" target="_blank" rel="noopener noreferrer">
+                <span>UK Gym &amp; Salon Owners</span><span aria-hidden="true">&#8599;</span>
+              </a>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-label">GROUP B &middot; LINKEDIN POSTS SEARCH (RECENT)</div>
+            <h2>Live Discussions to Comment On</h2>
+            <p class="muted" style="margin-bottom:12px;">Sorted by latest posts &mdash; leave helpful human replies (no links).</p>
+            <div class="radar-links">
+              <a class="radar-link" href="https://www.linkedin.com/search/results/content/?keywords=whatsapp%20bot%20OR%20whatsapp%20automation&sortBy=%22date_posted%22" target="_blank" rel="noopener noreferrer">
+                <span>WhatsApp Automation / Chatbot</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.linkedin.com/search/results/content/?keywords=missed%20calls%20small%20business%20OR%20booking%20bot&sortBy=%22date_posted%22" target="_blank" rel="noopener noreferrer">
+                <span>Missed Calls / Booking Bot</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.linkedin.com/search/results/content/?keywords=restaurant%20orders%20whatsapp%20OR%20lead%20follow%20up&sortBy=%22date_posted%22" target="_blank" rel="noopener noreferrer">
+                <span>Restaurant Orders / Leads</span><span aria-hidden="true">&#8599;</span>
+              </a>
+            </div>
+          </article>
+
+          <article class="card">
+            <div class="card-label">GROUP C &middot; FACEBOOK GROUPS SEARCH</div>
+            <h2>UK &amp; Dubai Business Communities</h2>
+            <p class="muted" style="margin-bottom:12px;">Join 1&ndash;2 active groups and answer owner questions helpfully.</p>
+            <div class="radar-links">
+              <a class="radar-link" href="https://www.facebook.com/search/groups/?q=UK%20small%20business%20owners" target="_blank" rel="noopener noreferrer">
+                <span>UK Small Business Owners</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.facebook.com/search/groups/?q=Dubai%20business%20owners" target="_blank" rel="noopener noreferrer">
+                <span>Dubai Business &amp; Entrepreneurs</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.facebook.com/search/groups/?q=UK%20restaurant%20owners" target="_blank" rel="noopener noreferrer">
+                <span>UK Restaurant &amp; Takeaway Owners</span><span aria-hidden="true">&#8599;</span>
+              </a>
+              <a class="radar-link" href="https://www.facebook.com/search/groups/?q=clinic%20owners%20UK%20Dubai" target="_blank" rel="noopener noreferrer">
+                <span>Aesthetics &amp; Dental Clinics UK/UAE</span><span aria-hidden="true">&#8599;</span>
+              </a>
+            </div>
+          </article>
+        </section>
+
+        <section class="card" style="margin-top:18px;">
+          <div class="section-header">
+            <div>
+              <h2>Group D &middot; One-Click Copy Natural Comment Starters</h2>
+              <p class="muted">Human, non-spammy replies (no links) &mdash; tap Copy and paste into discussions</p>
+            </div>
+          </div>
+          <div id="radar-starters-box" class="starters-list"></div>
         </section>
       </div>
     </main>

@@ -89,50 +89,84 @@ export async function uploadLocalMediaToZernio(filePath, contentType) {
   return presign.publicUrl;
 }
 
+function extractPostIdFromPlatform(p, url) {
+  const direct =
+    p.platformPostId || p.externalPostId || p.postId || p.urn || null;
+  if (direct) return String(direct);
+  if (typeof url === 'string') {
+    const liMatch = url.match(/urn:li:(?:ugcPost|share|activity):[A-Za-z0-9_-]+/);
+    if (liMatch) return liMatch[0];
+    const fbMatch = url.match(/facebook\.com\/(?:[^/]+\/posts\/|reel\/)?([0-9_]+)/);
+    if (fbMatch) return fbMatch[1];
+  }
+  return null;
+}
+
 function extractUrls(postResponse) {
   const post = postResponse?.post || postResponse?.data || postResponse || {};
   const platforms = Array.isArray(post.platforms) ? post.platforms : [];
-  const platformDetails = platforms.map((p) => ({
-    platform: String(p.platform || '').toLowerCase(),
-    status: String(p.status || post.status || 'unknown').toLowerCase(),
-    url:
+  const platformDetails = platforms.map((p) => {
+    const url =
       p.platformPostUrl ||
       p.url ||
       p.shareUrl ||
       p.postUrl ||
       p.permalink ||
-      null,
-    error: p.error || p.errorMessage || null,
-  }));
+      null;
+    const status = String(p.status || post.status || 'unknown').toLowerCase();
+    return {
+      platform: String(p.platform || '').toLowerCase(),
+      accountId: p.accountId?._id || p.accountId || null,
+      status,
+      url,
+      platformPostId: extractPostIdFromPlatform(p, url),
+      error: p.error || p.errorMessage || null,
+    };
+  });
 
-  const findUrl = (name) => platformDetails.find((p) => p.platform === name)?.url || null;
+  const findEntry = (name) => platformDetails.find((p) => p.platform === name) || null;
   const platformErrors = platformDetails.filter(
-    (p) => p.error || p.status === 'failed'
+    (p) => (p.status === 'failed' || (p.error && !p.url && p.status !== 'published'))
   );
 
   return {
     zernioPostId: post._id || post.id || null,
     status: String(post.status || 'unknown').toLowerCase(),
-    facebookUrl: findUrl('facebook'),
-    linkedinUrl: findUrl('linkedin'),
+    facebookUrl: findEntry('facebook')?.url || null,
+    linkedinUrl: findEntry('linkedin')?.url || null,
+    facebookPostId: findEntry('facebook')?.platformPostId || null,
+    linkedinPostId: findEntry('linkedin')?.platformPostId || null,
     platformDetails,
     platformErrors,
     platforms,
   };
 }
 
+const PENDING_STATUSES = new Set([
+  'publishing',
+  'pending',
+  'processing',
+  'queued',
+  'in_progress',
+  'scheduled',
+  'unknown',
+]);
+
 function isPlatformPending(result, name) {
   const entry = result.platformDetails?.find((p) => p.platform === name);
-  if (!entry) return false;
-  if (entry.url || entry.error || entry.status === 'failed') return false;
-  return entry.status === 'publishing' || entry.status === 'pending' || entry.status === 'scheduled';
+  if (!entry) return !result.zernioPostId ? false : true;
+  if (entry.url || entry.status === 'published') return false;
+  if (entry.status === 'failed') return false;
+  if (PENDING_STATUSES.has(entry.status)) return true;
+  // Some async platform responses omit status before URL is ready.
+  return !entry.error;
 }
 
 function shouldKeepPolling(result, { fbAccountId, liAccountId }) {
   if (!result?.zernioPostId) return false;
-  if (result.status === 'publishing' || result.status === 'pending') return true;
-  if (fbAccountId && !result.facebookUrl && isPlatformPending(result, 'facebook')) return true;
-  if (liAccountId && !result.linkedinUrl && isPlatformPending(result, 'linkedin')) return true;
+  if (PENDING_STATUSES.has(result.status) && result.status !== 'unknown') return true;
+  if (fbAccountId && isPlatformPending(result, 'facebook')) return true;
+  if (liAccountId && isPlatformPending(result, 'linkedin')) return true;
   return false;
 }
 
@@ -215,18 +249,31 @@ export async function publishPost({
 
   let result = extractUrls(created);
 
-  // Smart-poll until all targeted platforms finish or return an explicit failure.
-  for (const delayMs of [4000, 6000, 8000, 10000]) {
+  // Poll Zernio post status up to 6 times (every 10s, ~60s max) for async platforms like LinkedIn.
+  for (let attempt = 0; attempt < 6; attempt += 1) {
     if (!shouldKeepPolling(result, { fbAccountId, liAccountId })) break;
-    await new Promise((r) => setTimeout(r, delayMs));
+    await new Promise((r) => setTimeout(r, 10_000));
     try {
       result = await getPost(result.zernioPostId);
     } catch {
-      break;
+      // Keep retrying on transient network hiccups during polling
     }
   }
 
   return result;
+}
+
+export async function addFirstComment({ postId, accountId, message }) {
+  if (!postId || !accountId || !message?.trim()) {
+    throw new Error('postId, accountId, and message are required for addFirstComment.');
+  }
+  return zernioFetch(`/inbox/comments/${encodeURIComponent(postId)}`, {
+    method: 'POST',
+    body: JSON.stringify({
+      accountId,
+      message: message.trim(),
+    }),
+  });
 }
 
 export const FIXED_REPLY_TEXT =

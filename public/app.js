@@ -20,8 +20,14 @@ const els = {
   modalCaption: document.getElementById('modal-caption'),
   tabOverviewBtn: document.getElementById('tab-overview-btn'),
   tabInboxBtn: document.getElementById('tab-inbox-btn'),
+  tabRadarBtn: document.getElementById('tab-radar-btn'),
   overviewView: document.getElementById('overview-view'),
   inboxView: document.getElementById('inbox-view'),
+  radarView: document.getElementById('radar-view'),
+  radarDateBadge: document.getElementById('radar-date-badge'),
+  radarProgressText: document.getElementById('radar-progress-text'),
+  radarChecklist: document.getElementById('radar-checklist'),
+  radarStartersBox: document.getElementById('radar-starters-box'),
   setupCommentsBtn: document.getElementById('setup-comments-btn'),
   commentRulesBox: document.getElementById('comment-rules-box'),
   toggleDmAutoBtn: document.getElementById('toggle-dm-auto-btn'),
@@ -172,21 +178,21 @@ function renderHistory(items) {
       }
 
       return `<tr>
-        <td>
+        <td data-label="Time (UTC)">
           <div>${escapeHtml(new Date(item.runAtUtc).toUTCString().replace('GMT', 'UTC'))}</div>
           <div class="muted">${escapeHtml(item.slotLabel || '')}</div>
         </td>
-        <td>
+        <td data-label="Cycle / Topic">
           <div><strong>Cycle ${escapeHtml(item.cycleNumber)} &middot; #${escapeHtml(
         item.topicIndex
       )}</strong></div>
           <div>${escapeHtml(item.topicTitle)}</div>
         </td>
-        <td>${thumbs}</td>
-        <td><span class="status-badge status-${escapeHtml(item.status)}">${escapeHtml(
+        <td data-label="Preview">${thumbs}</td>
+        <td data-label="Status"><span class="status-badge status-${escapeHtml(item.status)}">${escapeHtml(
         item.status
       )}</span></td>
-        <td>${links.length ? links.join('') : '<span class="muted">—</span>'}</td>
+        <td data-label="Live Links">${links.length ? links.join('') : '<span class="muted">—</span>'}</td>
       </tr>`;
     })
     .join('');
@@ -517,19 +523,137 @@ async function openConversation(conv) {
   }
 }
 
+const RADAR_CHECKLIST_ITEMS = [
+  { id: 'li_connect', label: 'Send 10–15 LinkedIn connection requests (UK/UAE/US)' },
+  { id: 'li_comments', label: 'Leave 5 helpful human comments (no links)' },
+  { id: 'fb_groups', label: 'Check / join 1–2 UK or Dubai Facebook groups' },
+];
+
+const RADAR_COMMENT_STARTERS = [
+  'Great point — fast replies make a huge difference, especially after hours when most buyers decide within minutes.',
+  'This is one of the biggest hidden leaks for small teams. Even automating the first 2–3 FAQ replies saves hours every week.',
+  'Love seeing real systems built for this instead of juggling chats in notebooks. How are you handling follow-ups right now?',
+  "Totally agree. Most businesses don't need more ads — they just need to stop losing the inquiries already coming in.",
+];
+
+function getUtcDayKey() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function loadRadarChecklistState(dayKey) {
+  try {
+    const raw = localStorage.getItem(`abduldev_radar_checklist_${dayKey}`);
+    return raw ? JSON.parse(raw) : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveRadarChecklistState(dayKey, state) {
+  try {
+    localStorage.setItem(`abduldev_radar_checklist_${dayKey}`, JSON.stringify(state));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function renderGrowthRadar() {
+  const dayKey = getUtcDayKey();
+  if (els.radarDateBadge) {
+    els.radarDateBadge.textContent = `UTC: ${dayKey}`;
+  }
+
+  const state = loadRadarChecklistState(dayKey);
+  const doneCount = RADAR_CHECKLIST_ITEMS.filter((item) => Boolean(state[item.id])).length;
+  if (els.radarProgressText) {
+    els.radarProgressText.textContent = `${doneCount} / ${RADAR_CHECKLIST_ITEMS.length} done today`;
+  }
+
+  if (els.radarChecklist) {
+    els.radarChecklist.innerHTML = RADAR_CHECKLIST_ITEMS.map((item) => {
+      const checked = Boolean(state[item.id]);
+      return `<label class="checklist-row ${checked ? 'is-done' : ''}">
+        <input type="checkbox" data-radar-check="${escapeHtml(item.id)}" ${
+        checked ? 'checked' : ''
+      } />
+        <span>${escapeHtml(item.label)}</span>
+      </label>`;
+    }).join('');
+
+    els.radarChecklist.querySelectorAll('input[data-radar-check]').forEach((input) => {
+      input.addEventListener('change', () => {
+        const nextState = loadRadarChecklistState(dayKey);
+        nextState[input.dataset.radarCheck] = input.checked;
+        saveRadarChecklistState(dayKey, nextState);
+        renderGrowthRadar();
+      });
+    });
+  }
+
+  if (els.radarStartersBox) {
+    els.radarStartersBox.innerHTML = RADAR_COMMENT_STARTERS.map(
+      (text, idx) => `<div class="starter-item">
+        <div class="starter-text">"${escapeHtml(text)}"</div>
+        <div>
+          <button type="button" class="btn btn-secondary btn-sm" data-copy-starter="${idx}">
+            Copy Comment Starter
+          </button>
+        </div>
+      </div>`
+    ).join('');
+
+    els.radarStartersBox.querySelectorAll('button[data-copy-starter]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const idx = Number(btn.dataset.copyStarter);
+        const text = RADAR_COMMENT_STARTERS[idx];
+        if (!text) return;
+        try {
+          if (navigator.clipboard?.writeText) {
+            await navigator.clipboard.writeText(text);
+          } else {
+            const ta = document.createElement('textarea');
+            ta.value = text;
+            document.body.appendChild(ta);
+            ta.select();
+            document.execCommand('copy');
+            ta.remove();
+          }
+          const orig = btn.textContent;
+          btn.textContent = 'Copied!';
+          setTimeout(() => {
+            btn.textContent = orig;
+          }, 1600);
+        } catch {
+          showToast('Copy failed — please select and copy the text manually.', true);
+        }
+      });
+    });
+  }
+}
+
 function switchTab(tab) {
+  const isOverview = tab === 'overview';
   const isInbox = tab === 'inbox';
-  els.tabOverviewBtn.classList.toggle('active', !isInbox);
+  const isRadar = tab === 'radar';
+
+  els.tabOverviewBtn.classList.toggle('active', isOverview);
   els.tabInboxBtn.classList.toggle('active', isInbox);
-  els.overviewView.classList.toggle('hidden', isInbox);
+  els.tabRadarBtn.classList.toggle('active', isRadar);
+
+  els.overviewView.classList.toggle('hidden', !isOverview);
   els.inboxView.classList.toggle('hidden', !isInbox);
+  els.radarView.classList.toggle('hidden', !isRadar);
+
   if (isInbox) {
     loadInbox().catch((e) => showToast(e.message, true));
+  } else if (isRadar) {
+    renderGrowthRadar();
   }
 }
 
 els.tabOverviewBtn.addEventListener('click', () => switchTab('overview'));
 els.tabInboxBtn.addEventListener('click', () => switchTab('inbox'));
+els.tabRadarBtn.addEventListener('click', () => switchTab('radar'));
 
 els.setupCommentsBtn.addEventListener('click', async () => {
   els.setupCommentsBtn.disabled = true;
